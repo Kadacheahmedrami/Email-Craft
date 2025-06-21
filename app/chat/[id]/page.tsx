@@ -7,7 +7,7 @@ import { ChatInterface } from "@/components/chat-interface"
 import { PreviewPanel } from "@/components/preview-panel"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
-import { Eye } from "lucide-react"
+import { Eye, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export default function ChatPage() {
@@ -246,7 +246,7 @@ export default function ChatPage() {
   if (isLoading) {
     return (
       <div className="flex items-center bg-background text-foreground  justify-center w-full h-screen text-xl">
-        Loading chat...
+       <Loader2 className="h-5 w-5 animate-spin" />
       </div>
     )
   }
