@@ -19,14 +19,13 @@ export async function GET(req: NextRequest) {
       select: {
         id: true,
         title: true,
-        currentTemplate: true,
-        createdAt: true,
         updatedAt: true,
+        currentTemplate: true,
         messages: {
           select: {
-            id: true,
             content: true,
             createdAt: true,
+            role: true,
           },
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -46,12 +45,15 @@ export async function GET(req: NextRequest) {
       chats: chats.map((chat) => ({
         id: chat.id,
         title: chat.title,
-        currentTemplate: chat.currentTemplate,
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
-        lastMessage: chat.messages[0] || null,
-        imageCount: chat._count.images,
+        updatedAt: chat.updatedAt.toISOString(),
         messageCount: chat._count.messages,
+        imageCount: chat._count.images,
+        hasTemplate: !!chat.currentTemplate,
+        lastMessage: chat.messages[0] ? {
+          content: chat.messages[0].content,
+          createdAt: chat.messages[0].createdAt.toISOString(),
+          role: chat.messages[0].role,
+        } : undefined,
       })),
     })
   } catch (error) {
@@ -79,15 +81,20 @@ export async function POST(req: NextRequest) {
       select: {
         id: true,
         title: true,
-        currentTemplate: true,
-        createdAt: true,
         updatedAt: true,
       },
     })
 
     return NextResponse.json({
       success: true,
-      chat,
+      chat: {
+        id: chat.id,
+        title: chat.title,
+        updatedAt: chat.updatedAt.toISOString(),
+        messageCount: 0,
+        imageCount: 0,
+        hasTemplate: false,
+      },
     })
   } catch (error) {
     console.error("Error creating chat:", error)
