@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 
-// GET /api/chats - Get all chats for the authenticated user
+// GET /api/chats - Get paginated chats for the authenticated user
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
@@ -12,10 +12,30 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
+    const { searchParams } = new URL(req.url)
+    const page = parseInt(searchParams.get("page") || "1", 10)
+    const limit = parseInt(searchParams.get("limit") || "5", 10)
+    const search = searchParams.get("search") // Optional search term
+
+    // Calculate offset for page-based pagination
+    const offset = (page - 1) * limit
+
+    // Build where clause
+    const whereClause: any = {
+      userId: session.user.id,
+    }
+
+    // Add search functionality if search term is provided
+    if (search) {
+      whereClause.title = {
+        contains: search,
+        mode: 'insensitive'
+      }
+    }
+
+    // Get chats with pagination
     const chats = await prisma.chat.findMany({
-      where: {
-        userId: session.user.id,
-      },
+      where: whereClause,
       select: {
         id: true,
         title: true,
@@ -37,8 +57,21 @@ export async function GET(req: NextRequest) {
           },
         },
       },
-      orderBy: { updatedAt: "desc" },
+      orderBy: [
+        { updatedAt: "desc" },
+        { id: "desc" } // Secondary sort for consistent ordering
+      ],
+      skip: offset,
+      take: limit,
     })
+
+    // Get total count for pagination info
+    const totalCount = await prisma.chat.count({
+      where: whereClause
+    })
+
+    const totalPages = Math.ceil(totalCount / limit)
+    const hasMore = page < totalPages
 
     return NextResponse.json({
       success: true,
@@ -55,6 +88,14 @@ export async function GET(req: NextRequest) {
           role: chat.messages[0].role,
         } : undefined,
       })),
+      pagination: {
+        currentPage: page,
+        totalPages,
+        totalCount,
+        hasMore,
+        limit,
+        offset,
+      },
     })
   } catch (error) {
     console.error("Error fetching chats:", error)
