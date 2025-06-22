@@ -32,6 +32,8 @@ export interface EmailTemplate {
     message: string
     conversation: EmailConversationMessage[]
     sessionId?: string
+    chatId: string // Add this required field
+    userId: string // Add this required field
     templatePreferences?: {
       style?: string
       colorScheme?: string

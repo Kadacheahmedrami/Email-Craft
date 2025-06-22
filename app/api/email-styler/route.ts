@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { type NextRequest, NextResponse } from "next/server"
+import { DatabaseAIIntegration } from "@/lib/ai-tools/database-ai-integration"
 
 // Import our modular components
 import { EmailVectorOperations } from "@/lib/ai-tools/email-vector-operations"
@@ -44,6 +45,8 @@ export async function POST(req: NextRequest) {
       templatePreferences = {},
       maintainMemory = true,
       contextWindow = 6,
+      chatId,
+      userId,
     }: EmailStylerRequest = requestData
 
     if (!process.env.GEMINI_API_KEY) {
@@ -109,11 +112,41 @@ export async function POST(req: NextRequest) {
     similarityScores.sort((a, b) => b.similarity - a.similarity)
     const relevantTemplates = similarityScores.filter((item) => item.similarity >= SIMILARITY_THRESHOLD).slice(0, 3)
 
+    // Load conversation context from database
+    const { messages, currentTemplate, availableImages } = await DatabaseAIIntegration.loadChatContext(chatId)
+
+    // Build image context for AI
+    const imageContext =
+      availableImages.length > 0
+        ? `
+AVAILABLE IMAGES IN THIS CONVERSATION:
+${availableImages
+  .map((img) => `${img.filename} - ${img.originalName}${img.cidName ? ` (CID: ${img.cidName})` : ""}`)
+  .join("\n")}
+
+IMAGE USAGE RULES:
+- Use {{IMAGE:filename}} format to include images
+- Smart placement: logos in header, products in content, signatures in footer
+- Always include proper alt text
+`
+        : ""
+
     // Build conversation context
     const conversationContext = buildConversationContext(conversation, contextWindow)
 
-    // Create enhanced prompt
+    // Enhanced prompt with database context
     const enhancedPrompt = `
+${imageContext}
+
+CURRENT TEMPLATE CONTEXT:
+${currentTemplate ? `Previous template available for iteration` : "No previous template"}
+
+CONVERSATION HISTORY:
+${messages
+  .slice(-6)
+  .map((msg) => `${msg.role.toUpperCase()}: ${msg.content}`)
+  .join("\n")}
+
 USER REQUEST: "${message}"
 
 ANALYSIS:
@@ -204,15 +237,26 @@ Provide ONLY the complete HTML template with inline CSS.
     // Extract HTML template from response
     const extractedTemplate = extractEmailTemplate(aiResponse)
 
+    // Process template with actual images
+    const processedTemplate = await DatabaseAIIntegration.processTemplateWithImages(extractedTemplate, chatId)
+
+    // Save to database
+    await DatabaseAIIntegration.saveAIResponse(chatId, message, aiResponse, processedTemplate, {
+      templateType: userIntent.templateType,
+      processingTime,
+      imagesUsed: availableImages.length,
+    })
+
     // Build response
     const sessionSummary = ChatSessionManager.getSessionSummary(currentSessionId)
     const totalTime = Date.now() - startTime
 
     return NextResponse.json({
       success: true,
-      template: extractedTemplate,
+      template: processedTemplate,
       aiResponse: `I've created a ${userIntent.templateType} email template based on your requirements. The design incorporates ${relevantTemplates[0]?.template.style || "modern"} styling and is fully responsive for all email clients.`,
       sessionId: currentSessionId,
+      chatId,
       conversation: [
         ...conversation,
         {
@@ -228,7 +272,7 @@ Provide ONLY the complete HTML template with inline CSS.
         {
           role: "ai" as const,
           content: `I've created a ${userIntent.templateType} email template based on your requirements.`,
-          generatedTemplate: extractedTemplate,
+          generatedTemplate: processedTemplate,
           timestamp: new Date().toISOString(),
           sessionId: currentSessionId,
           metadata: {
@@ -253,6 +297,8 @@ Provide ONLY the complete HTML template with inline CSS.
         },
         memoryEnabled: maintainMemory,
         historyLength: history.length,
+        imagesProcessed: availableImages.length,
+        templateUpdated: true,
       },
     })
   } catch (error) {

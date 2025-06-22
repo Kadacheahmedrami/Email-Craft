@@ -6,19 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Badge } from "@/components/ui/badge"
-import {
-  Send,
-  Loader2,
-  User,
-  Bot,
-  Copy,
-  Download,
-  Sparkles,
-  Menu,
-  ImageIcon,
-  ArrowDown,
-  CheckCircle2,
-} from "lucide-react"
+import { Send, Loader2, User, Bot, Copy, Download, Sparkles, Menu, ImageIcon, ArrowDown, CheckCircle2 } from 'lucide-react'
 
 interface Message {
   id: string
@@ -155,8 +143,10 @@ export function ChatInterface({
           message: userMessageContent,
           conversation: conversation,
           sessionId: chatId,
+          chatId: chatId,  // Add this required field
+          userId: "user-id-placeholder", // Add this required field - you'll need to get the actual user ID
           maintainMemory: true,
-          latestTemplate: currentTemplate,
+          templatePreferences: {}, // Add empty object if no preferences
         }),
       })
 
