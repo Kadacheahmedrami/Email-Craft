@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 
 import { ChatInterface } from "@/components/chat-interface"
 import { PreviewPanel } from "@/components/preview-panel"
-import { ThemeProvider } from "@/components/theme-provider"
+
 import { Button } from "@/components/ui/button"
 import { Eye, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"

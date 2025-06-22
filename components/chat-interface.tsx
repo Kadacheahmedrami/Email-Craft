@@ -15,7 +15,6 @@ import {
   Download,
   Sparkles,
   Menu,
-  Trash2,
   ImageIcon,
   ArrowDown,
   CheckCircle2,
@@ -265,41 +264,6 @@ export function ChatInterface({
     }
   }
 
-  const clearConversation = async () => {
-    try {
-      // Clear UI immediately for better UX
-      onConversationChange([])
-      onTemplateChange("")
-
-      // Delete all messages for this chat
-      const messageIds = conversation.map((m) => m.id).filter((id) => !id.startsWith("temp-"))
-      if (messageIds.length > 0) {
-        await Promise.allSettled(
-          messageIds.map((id) =>
-            fetch(`/api/messages/${id}`, {
-              method: "DELETE",
-            }),
-          ),
-        )
-      }
-
-      // Update chat to clear current template
-      try {
-        await fetch(`/api/chats/${chatId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            currentTemplate: null,
-          }),
-        })
-      } catch (updateError) {
-        console.warn("Failed to update chat:", updateError)
-      }
-    } catch (error) {
-      console.error("Error clearing conversation:", error)
-    }
-  }
-
   const copyTemplate = async (template: string, messageId: string) => {
     try {
       await navigator.clipboard.writeText(template)
@@ -444,16 +408,11 @@ export function ChatInterface({
           <Menu className="h-5 w-5" />
         </Button>
         <h1 className="font-semibold text-lg">{chatTitle}</h1>
-        {conversation.length > 0 && (
-          <div className="ml-auto flex items-center gap-2">
-            <Badge variant="default" className="text-xs">
-              Memory: ON
-            </Badge>
-            <Button variant="ghost" size="sm" onClick={clearConversation} className="p-2">
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          <Badge variant="default" className="text-xs">
+            Memory: ON
+          </Badge>
+        </div>
       </div>
 
       {/* Desktop Header */}
@@ -464,17 +423,11 @@ export function ChatInterface({
             Chat: {chatId.substring(0, 8)}...
           </Badge>
         </div>
-        {conversation.length > 0 && (
-          <div className="flex items-center gap-2">
-            <Badge variant="default" className="text-xs">
-              Memory: ON
-            </Badge>
-            <Button variant="ghost" size="sm" onClick={clearConversation} className="flex items-center gap-2">
-              <Trash2 className="h-4 w-4" />
-              Clear Chat
-            </Button>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <Badge variant="default" className="text-xs">
+            Memory: ON
+          </Badge>
+        </div>
       </div>
 
       {/* Content Area */}
