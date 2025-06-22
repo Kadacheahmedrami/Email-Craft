@@ -75,6 +75,7 @@ model Image {
   size         Int
   mimeType     String   @map("mime_type")
   storagePath  String?  @map("storage_path")
+  cidName      String?  @map("cid_name")  // NEW: "logo@estin"
   createdAt    DateTime @default(now()) @map("created_at")
 
   // Relations

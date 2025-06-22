@@ -13,7 +13,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-
     // Verify chat belongs to user
     const chat = await prisma.chat.findFirst({
       where: {
@@ -29,6 +28,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const images = await prisma.image.findMany({
       where: {
         chatId: id,
+      },
+      select: {
+        id: true,
+        filename: true,
+        originalName: true,
+        url: true,
+        size: true,
+        mimeType: true,
+        cidName: true,  // Include the new cidName field
+        createdAt: true,
       },
       orderBy: { createdAt: "desc" },
     })
