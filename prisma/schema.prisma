@@ -66,19 +66,25 @@ model Message {
 }
 
 model Image {
-  id            String   @id @default(cuid())
-  filename      String
-  originalName  String
-  supabasePath  String?  // Add this field
-  url           String?  // Keep for backward compatibility, but not used with Supabase
-  size          Int
-  mimeType      String
-  cidName       String?
-  chatId        String
-  chat          Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String   @id @default(uuid()) @db.Uuid
+  chatId       String   @map("chat_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  filename     String
+  originalName String   @map("original_name") @default("unknown")
+  url          String   @default("")
+  size         Int      @default(0)
+  mimeType     String   @map("mime_type") @default("application/octet-stream")
+  storagePath  String?  @map("storage_path")
+  cidName      String?  @map("cid_name")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at") @default(now())
 
+  // Relations
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([chatId])
+  @@index([userId])
   @@map("images")
 }
 
