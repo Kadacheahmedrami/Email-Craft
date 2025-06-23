@@ -32,8 +32,7 @@ export interface EmailTemplate {
     message: string
     conversation: EmailConversationMessage[]
     sessionId?: string
-    chatId: string // Add this required field
-    userId: string // Add this required field
+    chatId: string // Keep this as it's sent from frontend
     templatePreferences?: {
       style?: string
       colorScheme?: string
@@ -43,6 +42,7 @@ export interface EmailTemplate {
     }
     maintainMemory?: boolean
     contextWindow?: number
+    // userId is now obtained from server session, not from request
   }
   
   // Gemini chat message format

@@ -69,9 +69,7 @@ export function validateEmailStylerRequest(data: any): { isValid: boolean; error
     errors.push("Chat ID is required and must be a string")
   }
 
-  if (!data.userId || typeof data.userId !== "string") {
-    errors.push("User ID is required and must be a string")
-  }
+  // Removed userId validation - we get it from session
 
   if (data.conversation && !Array.isArray(data.conversation)) {
     errors.push("Conversation must be an array")

@@ -1,11 +1,13 @@
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { type NextRequest, NextResponse } from "next/server"
-import { DatabaseAIIntegration } from "@/lib/ai-tools/database-ai-integration"
+import { getServerSession } from "next-auth/next"
+import { authOptions } from "@/lib/auth"
 
 // Import our modular components
 import { EmailVectorOperations } from "@/lib/ai-tools/email-vector-operations"
 import { ChatSessionManager } from "@/lib/ai-tools/chat-session-manager"
 import { EMAIL_TEMPLATES } from "@/lib/ai-tools/email-templates"
+import { DatabaseAIIntegration } from "@/lib/ai-tools/database-ai-integration"
 import {
   buildConversationContext,
   analyzeUserIntent,
@@ -22,6 +24,21 @@ const SIMILARITY_THRESHOLD = 0.5
 export async function POST(req: NextRequest) {
   try {
     const startTime = Date.now()
+
+    // Get user session first
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized - Please sign in to continue",
+          code: "UNAUTHORIZED",
+        },
+        { status: 401 },
+      )
+    }
+
+    const userId = session.user.id
     const requestData = await req.json()
 
     // Validate request
@@ -42,11 +59,10 @@ export async function POST(req: NextRequest) {
       message,
       conversation = [],
       sessionId,
+      chatId,
       templatePreferences = {},
       maintainMemory = true,
       contextWindow = 6,
-      chatId,
-      userId,
     }: EmailStylerRequest = requestData
 
     if (!process.env.GEMINI_API_KEY) {
@@ -240,11 +256,12 @@ Provide ONLY the complete HTML template with inline CSS.
     // Process template with actual images
     const processedTemplate = await DatabaseAIIntegration.processTemplateWithImages(extractedTemplate, chatId)
 
-    // Save to database
+    // Save to database with the userId from session
     await DatabaseAIIntegration.saveAIResponse(chatId, message, aiResponse, processedTemplate, {
       templateType: userIntent.templateType,
       processingTime,
       imagesUsed: availableImages.length,
+      userId, // Now we have the userId from session
     })
 
     // Build response
@@ -257,6 +274,7 @@ Provide ONLY the complete HTML template with inline CSS.
       aiResponse: `I've created a ${userIntent.templateType} email template based on your requirements. The design incorporates ${relevantTemplates[0]?.template.style || "modern"} styling and is fully responsive for all email clients.`,
       sessionId: currentSessionId,
       chatId,
+      userId, // Include userId in response for frontend reference
       conversation: [
         ...conversation,
         {
@@ -320,6 +338,19 @@ Provide ONLY the complete HTML template with inline CSS.
 // GET - Retrieve session information
 export async function GET(req: NextRequest) {
   try {
+    // Check authentication for GET requests too
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized",
+          code: "UNAUTHORIZED",
+        },
+        { status: 401 },
+      )
+    }
+
     const { searchParams } = new URL(req.url)
     const sessionId = searchParams.get("sessionId")
 
@@ -333,6 +364,7 @@ export async function GET(req: NextRequest) {
           availableTemplates: EMAIL_TEMPLATES.length,
           vectorCacheStats: EmailVectorOperations.getCacheStats(),
         },
+        userId: session.user.id,
       })
     }
 
@@ -343,6 +375,7 @@ export async function GET(req: NextRequest) {
       sessionId,
       ...sessionSummary,
       exists: sessionSummary.messageCount > 0,
+      userId: session.user.id,
     })
   } catch (error) {
     console.error("Error retrieving session info:", error)
@@ -360,6 +393,19 @@ export async function GET(req: NextRequest) {
 // DELETE - Clear session or all sessions
 export async function DELETE(req: NextRequest) {
   try {
+    // Check authentication for DELETE requests
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized",
+          code: "UNAUTHORIZED",
+        },
+        { status: 401 },
+      )
+    }
+
     const { searchParams } = new URL(req.url)
     const sessionId = searchParams.get("sessionId")
     const clearAll = searchParams.get("clearAll") === "true"
@@ -370,6 +416,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({
         success: true,
         message: "Vector cache cleared",
+        userId: session.user.id,
       })
     }
 
@@ -384,6 +431,7 @@ export async function DELETE(req: NextRequest) {
         success: true,
         message: `Cleared ${count} sessions`,
         clearedCount: count,
+        userId: session.user.id,
       })
     }
 
@@ -394,6 +442,7 @@ export async function DELETE(req: NextRequest) {
         success: true,
         message: existed ? `Session ${sessionId} cleared` : `Session ${sessionId} not found`,
         existed,
+        userId: session.user.id,
       })
     }
 
