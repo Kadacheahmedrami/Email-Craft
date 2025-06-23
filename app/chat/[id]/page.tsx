@@ -252,7 +252,7 @@ export default function ChatPage() {
   }
 
   if (error) {
-    return <div className="flex items-center justify-center h-screen text-red-500 text-xl">{error}</div>
+    return <div className="flex items-center justify-center h-screen w-full text-red-500 text-xl">{error}</div>
   }
 
   return (
