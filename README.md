@@ -1,12 +1,10 @@
-# 📋 System Architecture
-
+# 📋 Enhanced AI Email Template Generator
 ## System Flow
-
 ```mermaid
 graph TD
-    A["User Request"] --> B["Intent Analysis"]
-    B --> C["Vector Embeddings"]
-    C --> D["Template Matching"]
+    A["User Message"] --> B["Session Validation"]
+    B --> C["Intent Analysis"]
+    C --> D["Vector Search"]
     D --> E["Context Building"]
     E --> F["AI Generation"]
     F --> G["Response Processing"]
@@ -14,5 +12,7 @@ graph TD
     
     I["Session Memory"] --> E
     J["Template Database"] --> D
-    K["Conversation History"] --> E
+    K["Database Context"] --> E
+    L["Image Assets"] --> E
+    M["User Preferences"] --> D
 ```
