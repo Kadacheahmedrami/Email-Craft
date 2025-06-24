@@ -18,7 +18,6 @@ export const metadata: Metadata = {
   },
   description: "Create stunning, responsive email templates with AI assistance",
   applicationName: "EmailCraft",
- 
 }
 
 export default function RootLayout({
@@ -33,6 +32,8 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <meta name="theme-color" content="#3b82f6" />
+        {/* Google site verification */}
+        <meta name="google-site-verification" content="PHP9rozNzJMtlM__mQUWnvItliUXOrftPSxOo1y1GSc" />
       </head>
       <body className={inter.className}>{children}</body>
     </html>
