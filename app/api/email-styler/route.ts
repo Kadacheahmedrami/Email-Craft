@@ -124,9 +124,9 @@ export async function POST(req: NextRequest) {
     // Enhanced template matching with user context
     const userContext = {
       preferredStyle: templatePreferences.style,
-      industry: templatePreferences.industry,
+      industry: templatePreferences.industry, // This should now work
       complexity: templatePreferences.complexity,
-      previousTemplates: metadata.previousTemplateIds || [],
+      previousTemplates: metadata.userPreferences?.previousTemplateIds || [], // Use optional chaining
     }
 
     const queryEmbedding = await EnhancedEmailVectorOperations.getEmbedding(message, genAI) // Declare queryEmbedding here

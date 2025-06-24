@@ -7,7 +7,7 @@ export interface EnhancedEmailTemplate {
   
     // Design attributes
     layout: "single-column" | "two-column" | "three-column" | "grid" | "hero-content" | "sidebar"
-    style: "modern" | "classic" | "minimal" | "bold" | "creative" | "corporate" | "playful"
+    style: "modern" | "classic" | "minimal" | "bold" | "creative" | "corporate" | "playful" | "elegant"
     colorScheme: string[]
     primaryColor: string
   
