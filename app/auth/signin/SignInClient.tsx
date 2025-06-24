@@ -3,10 +3,11 @@
 import { useState, useEffect } from "react"
 import { signIn } from "next-auth/react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Mail, Loader2, AlertCircle, Shield, Sparkles, Github } from "lucide-react"
+import { Mail, Loader2, AlertCircle, Shield, Sparkles, Github, Check } from "lucide-react"
 import { ThemeProvider } from "@/components/theme-provider"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import Link from "next/link"
 import { motion } from "framer-motion"
 
@@ -16,6 +17,7 @@ export default function SignInClient() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
+  const [agreedToTerms, setAgreedToTerms] = useState(false)
   const callbackUrl = searchParams.get("callbackUrl") || "/chat"
 
   useEffect(() => {
@@ -55,6 +57,11 @@ export default function SignInClient() {
   }
 
   const handleGoogleSignIn = async () => {
+    if (!agreedToTerms) {
+      setError("Please agree to our Terms of Service and Privacy Policy to continue.")
+      return
+    }
+
     try {
       setIsLoading(true)
       setError(null)
@@ -210,12 +217,47 @@ export default function SignInClient() {
                 </motion.div>
               )}
 
+              {/* Terms Agreement Checkbox */}
+              <div className="mb-6">
+                <div className="flex items-start space-x-3 p-4 rounded-lg border border-black/10 dark:border-white/10 bg-muted/30">
+                  <Checkbox
+                    id="terms-agreement"
+                    checked={agreedToTerms}
+                    onCheckedChange={(checked) => setAgreedToTerms(checked === true)}
+                    className="mt-0.5"
+                  />
+                  <div className="flex-1">
+                    <label
+                      htmlFor="terms-agreement"
+                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
+                    >
+                      I agree to the terms and conditions
+                    </label>
+                    <p className="text-xs text-muted-foreground mt-2">
+                      By checking this box, you acknowledge that you have read and agree to our{' '}
+                      <Link href="/terms" className="text-primary hover:underline font-medium" target="_blank">
+                        Terms of Service
+                      </Link>{' '}
+                      and{' '}
+                      <Link href="/privacy" className="text-primary hover:underline font-medium" target="_blank">
+                        Privacy Policy
+                      </Link>
+                      . This includes consent to data processing, Gmail integration, and AI-powered email generation.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               <motion.button
                 onClick={handleGoogleSignIn}
-                disabled={isLoading}
-                className="w-full h-12 bg-card border border-black/10 dark:border-white/10 rounded-lg hover:bg-accent transition-colors flex items-center justify-center gap-3 text-foreground font-medium disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
+                disabled={isLoading || !agreedToTerms}
+                className={`w-full h-12 border border-black/10 dark:border-white/10 rounded-lg transition-all flex items-center justify-center gap-3 font-medium shadow-sm ${
+                  agreedToTerms && !isLoading
+                    ? 'bg-card hover:bg-accent text-foreground hover:scale-[1.02] active:scale-[0.98]'
+                    : 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
+                }`}
+                whileHover={agreedToTerms ? { scale: 1.02 } : {}}
+                whileTap={agreedToTerms ? { scale: 0.98 } : {}}
               >
                 {isLoading ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
@@ -247,15 +289,6 @@ export default function SignInClient() {
                   </div>
                 </div>
               </div>
-            </div>
-
-            <div className="text-center text-sm text-muted-foreground">
-              <p>
-                By signing in, you agree to our{' '}
-                <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link>{' '}
-                and{' '}
-                <Link href="/terms" className="text-primary hover:underline">Terms of Service</Link>
-              </p>
             </div>
           </motion.div>
         </div>
