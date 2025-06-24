@@ -14,7 +14,18 @@ import {
   extractEmailTemplate,
   validateEmailStylerRequest,
 } from "@/lib/ai-tools/email-utils"
-import type { EmailStylerRequest, EmailTemplate, TemplateSimilarity } from "@/lib/ai-tools/email-types"
+import type { EmailStylerRequest, EmailTemplate } from "@/lib/ai-tools/email-types"
+
+// Import enhanced templates
+import { ENHANCED_EMAIL_TEMPLATES } from "@/lib/ai-tools/enhanced-email-templates"
+import { EnhancedEmailVectorOperations } from "@/lib/ai-tools/enhanced-vector-operations"
+
+// Template embeddings cache (replace the existing one)
+const enhancedTemplateEmbeddingsCache: Array<{
+  template: any
+  embedding: number[]
+  lastUsed: Date
+}> = []
 
 // Template embeddings cache
 const templateEmbeddingsCache: Array<{ template: EmailTemplate; embedding: number[] }> = []
@@ -95,38 +106,45 @@ export async function POST(req: NextRequest) {
       metadata,
     } = ChatSessionManager.getOrCreateSession(genAI, sessionId)
 
-    // Initialize template embeddings if empty
-    if (templateEmbeddingsCache.length === 0) {
-      console.log("Initializing template embeddings cache...")
-      for (const template of EMAIL_TEMPLATES) {
-        const templateText = [
-          template.name,
-          template.category,
-          template.description,
-          template.useCase,
-          template.style,
-          template.colorScheme,
-          ...template.tags,
-        ].join(" ")
+    // Initialize enhanced template embeddings if empty
+    if (enhancedTemplateEmbeddingsCache.length === 0) {
+      console.log("Initializing enhanced template embeddings cache...")
+      for (const template of ENHANCED_EMAIL_TEMPLATES) {
+        const embeddingText = EnhancedEmailVectorOperations.generateEmbeddingText(template)
+        const embedding = await EnhancedEmailVectorOperations.getEmbedding(embeddingText, genAI)
 
-        const embedding = await EmailVectorOperations.getEmbedding(templateText, genAI)
-        templateEmbeddingsCache.push({ template, embedding })
+        enhancedTemplateEmbeddingsCache.push({
+          template,
+          embedding,
+          lastUsed: new Date(),
+        })
       }
     }
 
-    // Find relevant templates using vector similarity
-    const queryEmbedding = await EmailVectorOperations.getEmbedding(
-      `${message} ${userIntent.templateType} ${userIntent.complexity}`,
-      genAI,
-    )
+    // Enhanced template matching with user context
+    const userContext = {
+      preferredStyle: templatePreferences.style,
+      industry: templatePreferences.industry,
+      complexity: templatePreferences.complexity,
+      previousTemplates: metadata.previousTemplateIds || [],
+    }
 
-    const similarityScores: TemplateSimilarity[] = templateEmbeddingsCache.map((item) => ({
+    const queryEmbedding = await EnhancedEmailVectorOperations.getEmbedding(message, genAI) // Declare queryEmbedding here
+
+    const enhancedSimilarityScores = enhancedTemplateEmbeddingsCache.map((item) => ({
       template: item.template,
-      similarity: EmailVectorOperations.cosineSimilarity(queryEmbedding, item.embedding),
+      similarity: EnhancedEmailVectorOperations.calculateEnhancedSimilarity(
+        item.template,
+        item.embedding,
+        queryEmbedding,
+        userContext,
+      ),
     }))
 
-    similarityScores.sort((a, b) => b.similarity - a.similarity)
-    const relevantTemplates = similarityScores.filter((item) => item.similarity >= SIMILARITY_THRESHOLD).slice(0, 3)
+    enhancedSimilarityScores.sort((a, b) => b.similarity - a.similarity)
+    const relevantTemplates = enhancedSimilarityScores
+      .filter((item) => item.similarity >= SIMILARITY_THRESHOLD)
+      .slice(0, 5) // Get top 5 instead of 3
 
     // Load conversation context from database
     const { messages, currentTemplate, availableImages } = await DatabaseAIIntegration.loadChatContext(chatId)
