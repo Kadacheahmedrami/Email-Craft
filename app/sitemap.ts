@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next"
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://emailcraft.ai"
+  const baseUrl = "https://email-craft.vercel.app/"
   const currentDate = new Date()
 
   return [

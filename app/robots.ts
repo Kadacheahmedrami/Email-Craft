@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next"
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = "https://emailcraft.ai"
+  const baseUrl = "https://email-craft.vercel.app"
 
   return {
     rules: [
