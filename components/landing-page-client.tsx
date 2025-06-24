@@ -329,7 +329,7 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
                 </Link>
               </Button>
               <Button variant="ghost" size="sm" asChild>
-                <Link href="https://github.com" target="_blank">
+                <Link href="https://github.com/kadacheahmedrami" target="_blank">
                   <Github className="h-4 w-4" />
                 </Link>
               </Button>
