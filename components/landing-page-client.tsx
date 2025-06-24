@@ -308,8 +308,8 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
           </motion.div>
         </main>
 
-        {/* Footer */}
-        <footer className="relative z-10 border-t border-border/50 bg-card/30 backdrop-blur">
+{/* Footer */}
+<footer className="relative z-10 border-t border-border/50 bg-card/30 backdrop-blur">
           <div className="flex flex-col sm:flex-row items-center justify-between p-6 lg:px-8">
             <div className="flex items-center gap-2 mb-4 sm:mb-0">
               <div className="w-6 h-6 bg-gradient-to-br from-primary to-primary/80 rounded-lg flex items-center justify-center">
@@ -318,6 +318,11 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
               <span className="text-sm text-muted-foreground">© 2024 EmailCraft. All rights reserved.</span>
             </div>
             <div className="flex items-center gap-4">
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/privacy" className="text-sm">
+                  Privacy Policy
+                </Link>
+              </Button>
               <Button variant="ghost" size="sm" asChild>
                 <Link href="https://twitter.com" target="_blank">
                   <Twitter className="h-4 w-4" />
