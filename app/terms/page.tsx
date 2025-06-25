@@ -480,9 +480,9 @@ export default function TermsOfServicePage() {
                 </p>
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                   <Button asChild className="bg-primary hover:bg-primary/90">
-                    <a href="mailto:hawiyat0@gmail.com">
+                    <a href="mailto:a_kadache@estin.dz">
                       <Mail className="h-4 w-4 mr-2" />
-                      hawiyat0@gmail.com
+                      a_kadache@estin.dz
                     </a>
                   </Button>
                   <Button variant="outline" onClick={goHome}>
