@@ -19,14 +19,68 @@ model User {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
+  // Credit & Subscription Management
+  credits              Int       @default(3) // Start with 3 free credits
+  isPro                Boolean   @default(false) @map("is_pro")
+  lastCreditRefill     DateTime? @map("last_credit_refill")
+  subscriptionEndsAt   DateTime? @map("subscription_ends_at")
+  lemonSqueezyCustomerId String? @unique @map("lemonsqueezy_customer_id")
+
   // Relations
-  chats      Chat[]
-  images     Image[]
-  emailSends EmailSend[]
-  sessions   Session[]
-  accounts   Account[]
+  chats         Chat[]
+  images        Image[]
+  emailSends    EmailSend[]
+  sessions      Session[]
+  accounts      Account[]
+  subscriptions Subscription[]
+  purchases     Purchase[]
 
   @@map("users")
+}
+
+model Subscription {
+  id                    String            @id @default(uuid()) @db.Uuid
+  userId                String            @map("user_id") @db.Uuid
+  lemonSqueezyId        String            @unique @map("lemonsqueezy_id")
+  status                SubscriptionStatus
+  planName              String            @map("plan_name") // "Pro Monthly"
+  price                 Int               // Price in cents (e.g., 900 for $9.00)
+  currency              String            @default("USD")
+  currentPeriodStart    DateTime          @map("current_period_start")
+  currentPeriodEnd      DateTime          @map("current_period_end")
+  cancelAtPeriodEnd     Boolean           @default(false) @map("cancel_at_period_end")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([currentPeriodEnd])
+  @@map("subscriptions")
+}
+
+model Purchase {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  lemonSqueezyId    String        @unique @map("lemonsqueezy_id")
+  type              PurchaseType
+  productName       String        @map("product_name") // "20 Credits Pack"
+  creditsGranted    Int           @map("credits_granted") // For credit packs
+  price             Int           // Price in cents
+  currency          String        @default("USD")
+  status            PurchaseStatus
+  completedAt       DateTime?     @map("completed_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([completedAt])
+  @@map("purchases")
 }
 
 model Chat {
@@ -55,6 +109,7 @@ model Message {
   content           String   @db.Text
   generatedTemplate String?  @map("generated_template") @db.Text
   metadata          Json     @default("{}")
+  creditsUsed       Int      @default(1) @map("credits_used") // Track credits per generation
   createdAt         DateTime @default(now()) @map("created_at")
 
   // Relations
@@ -172,4 +227,24 @@ enum EmailStatus {
   PENDING @map("pending")
   SENT    @map("sent")
   FAILED  @map("failed")
+}
+
+enum SubscriptionStatus {
+  ACTIVE      @map("active")
+  CANCELLED   @map("cancelled")
+  EXPIRED     @map("expired")
+  PAST_DUE    @map("past_due")
+  PAUSED      @map("paused")
+}
+
+enum PurchaseType {
+  CREDIT_PACK @map("credit_pack")
+  ONE_TIME    @map("one_time")
+}
+
+enum PurchaseStatus {
+  PENDING   @map("pending")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+  REFUNDED  @map("refunded")
 }
