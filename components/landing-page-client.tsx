@@ -324,7 +324,7 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
                 </Link>
               </Button>
               <Button variant="ghost" size="sm" asChild>
-                <Link href="https://twitter.com" target="_blank">
+                <Link href="https://x.com/ahmedramiK38823" target="_blank">
                   <Twitter className="h-4 w-4" />
                 </Link>
               </Button>
