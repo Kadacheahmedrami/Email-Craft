@@ -11,7 +11,7 @@ const inter = Inter({
 })
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://emailcraft.ai"),
+  metadataBase: new URL("https://email-craft.vercel.app"),
   title: {
     default: "EmailCraft - AI Email Template Generator",
     template: "%s | EmailCraft",
