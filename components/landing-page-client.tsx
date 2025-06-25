@@ -308,34 +308,59 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
           </motion.div>
         </main>
 
-{/* Footer */}
+       
+
+{/* Enhanced Footer with prominent privacy link */}
 <footer className="relative z-10 border-t border-border/50 bg-card/30 backdrop-blur">
-          <div className="flex flex-col sm:flex-row items-center justify-between p-6 lg:px-8">
-            <div className="flex items-center gap-2 mb-4 sm:mb-0">
-              <div className="w-6 h-6 bg-gradient-to-br from-primary to-primary/80 rounded-lg flex items-center justify-center">
-                <Mail className="h-3 w-3 text-primary-foreground" />
-              </div>
-              <span className="text-sm text-muted-foreground">© 2024 EmailCraft. All rights reserved.</span>
-            </div>
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/privacy" className="text-sm">
-                  Privacy Policy
-                </Link>
-              </Button>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="https://x.com/ahmedramiK38823" target="_blank">
-                  <Twitter className="h-4 w-4" />
-                </Link>
-              </Button>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="https://github.com/kadacheahmedrami" target="_blank">
-                  <Github className="h-4 w-4" />
-                </Link>
-              </Button>
-            </div>
-          </div>
-        </footer>
+  <div className="max-w-6xl mx-auto px-6 py-8">
+    {/* Main footer content */}
+    <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 bg-gradient-to-br from-primary to-primary/80 rounded-lg flex items-center justify-center">
+          <Mail className="h-4 w-4 text-primary-foreground" />
+        </div>
+        <div>
+          <span className="font-semibold text-sm">EmailCraft</span>
+          <p className="text-xs text-muted-foreground">© 2024 EmailCraft. All rights reserved.</p>
+        </div>
+      </div>
+      
+      {/* Prominent links section */}
+      <div className="flex flex-wrap items-center justify-center gap-6">
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="/privacy" className="text-sm font-medium hover:text-primary">
+            Privacy Policy
+          </Link>
+        </Button>
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="/terms" className="text-sm font-medium hover:text-primary">
+            Terms of Service
+          </Link>
+        </Button>
+        <div className="w-px h-4 bg-border"></div>
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="https://x.com/ahmedramiK38823" target="_blank" rel="noopener noreferrer">
+            <Twitter className="h-4 w-4 mr-1" />
+            Twitter
+          </Link>
+        </Button>
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="https://github.com/kadacheahmedrami" target="_blank" rel="noopener noreferrer">
+            <Github className="h-4 w-4 mr-1" />
+            GitHub
+          </Link>
+        </Button>
+      </div>
+    </div>
+    
+    {/* Additional footer info */}
+    <div className="mt-6 pt-6 border-t border-border/30 text-center">
+      <p className="text-xs text-muted-foreground">
+        AI-powered email template generator. Create professional emails in seconds.
+      </p>
+    </div>
+  </div>
+</footer>
       </div>
     </ThemeProvider>
   )
