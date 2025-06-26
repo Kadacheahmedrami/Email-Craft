@@ -7,18 +7,18 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        allow: ["/", "/privacy", "/terms"],
         disallow: ["/api/", "/chat/", "/admin/", "/_next/", "/private/"],
       },
       {
         userAgent: "Googlebot",
-        allow: "/",
+        allow: ["/", "/privacy", "/terms"],
         disallow: ["/api/", "/chat/", "/admin/", "/private/"],
         crawlDelay: 1,
       },
       {
         userAgent: "Bingbot",
-        allow: "/",
+        allow: ["/", "/privacy", "/terms"],
         disallow: ["/api/", "/chat/", "/admin/", "/private/"],
         crawlDelay: 1,
       },

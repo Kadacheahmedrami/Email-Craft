@@ -41,18 +41,17 @@ export async function GET(req: NextRequest) {
 
     if (shouldRefill) {
       const dailyCredits = user.isPro ? 10 : 3
-      const maxCredits = user.isPro ? 100 : 10
-      const newCredits = Math.min(user.credits + dailyCredits, maxCredits)
-
+      
+      // SET credits to daily amount (don't accumulate)
       await prisma.user.update({
         where: { id: session.user.id },
         data: {
-          credits: newCredits,
+          credits: dailyCredits,
           lastCreditRefill: now,
         },
       })
 
-      user.credits = newCredits
+      user.credits = dailyCredits
     }
 
     return NextResponse.json({
