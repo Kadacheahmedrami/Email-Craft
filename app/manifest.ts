@@ -12,6 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#3b82f6",
     orientation: "portrait",
     categories: ["productivity", "business", "utilities"],
- 
-  }
+    privacy_policy_url: "https://email-craft.vercel.app/privacy",
+    terms_of_service_url: "https://email-craft.vercel.app/terms",
+  } as any
 }
