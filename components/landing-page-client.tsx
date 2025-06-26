@@ -329,7 +329,7 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
       <div className="flex flex-wrap items-center justify-center gap-6">
         <Button variant="ghost" size="sm" asChild>
           <Link href="/privacy" className="text-sm font-medium hover:text-primary">
-            Privacy Policy
+           Politique de confidentialité
           </Link>
         </Button>
         <Button variant="ghost" size="sm" asChild>
