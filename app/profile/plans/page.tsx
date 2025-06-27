@@ -1,4 +1,4 @@
-"use client"
+
 
 import { SubscriptionPlans } from "@/components/billing/subscription-plans"
 
