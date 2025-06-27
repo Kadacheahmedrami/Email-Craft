@@ -1,5 +1,6 @@
 "use client"
 
+import type { Session } from "next-auth"
 import { useState } from "react"
 import { motion } from "framer-motion"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -17,9 +18,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Settings, Crown, AlertTriangle, Calendar, Shield, User, Loader2 } from "lucide-react"
+import { Settings, Crown, AlertTriangle, Calendar, Shield, User, Loader2, Mail } from "lucide-react"
 
-export function AccountSettings() {
+interface AccountSettingsClientProps {
+  session: Session
+}
+
+export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
   const { userCredits, loading, error, refetch } = useUserCredits()
   const [cancelling, setCancelling] = useState(false)
   const [showCancelDialog, setShowCancelDialog] = useState(false)
@@ -149,7 +154,7 @@ export function AccountSettings() {
             <CardDescription>Your account information and current plan details</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Account Status</p>
                 <div className="flex items-center gap-2 mt-1">
@@ -158,6 +163,17 @@ export function AccountSettings() {
                     Active
                   </Badge>
                 </div>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Email</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <Mail className="h-3 w-3 text-muted-foreground" />
+                  <p className="text-sm font-medium truncate">{session.user?.email}</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Display Name</p>
+                <p className="text-sm mt-1 font-medium">{session.user?.name || "Not set"}</p>
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Current Plan</p>
