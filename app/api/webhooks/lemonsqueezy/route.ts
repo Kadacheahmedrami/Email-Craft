@@ -234,7 +234,7 @@ async function handleSubscriptionEvent(subscriptionData: any) {
         isEnterprise: isEnterprise && isActive,
         planType: isActive ? (planType as any) : "FREE", // Reset to FREE if not active
         subscriptionEndsAt: new Date(subscriptionData.attributes.current_period_end),
-        lemonSqueezyCustomerId: subscriptionData.attributes.customer_id,
+        lemonSqueezyCustomerId: String(subscriptionData.attributes.customer_id), // 🔥 FIX: Convert to string
       },
     })
 
@@ -432,7 +432,7 @@ async function handleOrderCreated(orderData: any) {
             isEnterprise: planType === "ENTERPRISE",
             planType: planType,
             subscriptionEndsAt: subscriptionEndsAt,
-            lemonSqueezyCustomerId: orderData.attributes.customer_id,
+            lemonSqueezyCustomerId: String(orderData.attributes.customer_id), // 🔥 FIX: Convert to string
           },
         })
 
