@@ -125,6 +125,26 @@ export async function POST(req: NextRequest) {
   }
 }
 
+// Helper function to map LemonSqueezy status to PurchaseStatus enum
+function mapOrderStatusToPurchaseStatus(lemonSqueezyStatus: string): "PENDING" | "COMPLETED" | "FAILED" | "REFUNDED" {
+  switch (lemonSqueezyStatus?.toLowerCase()) {
+    case "paid":
+    case "completed":
+      return "COMPLETED"
+    case "pending":
+    case "processing":
+      return "PENDING"
+    case "failed":
+    case "cancelled":
+      return "FAILED"
+    case "refunded":
+      return "REFUNDED"
+    default:
+      console.warn(`Unknown LemonSqueezy status: ${lemonSqueezyStatus}, defaulting to PENDING`)
+      return "PENDING"
+  }
+}
+
 async function handleSubscriptionEvent(subscriptionData: any) {
   try {
     console.log("📋 Processing subscription event...")
@@ -320,7 +340,7 @@ async function handleOrderCreated(orderData: any) {
           creditsGranted: parseInt(creditsGranted),
           price: Math.round(orderData.attributes.subtotal * 100),
           currency: orderData.attributes.currency,
-          status: orderData.attributes.status.toUpperCase(),
+          status: mapOrderStatusToPurchaseStatus(orderData.attributes.status),
           completedAt: orderData.attributes.status === "paid" ? new Date() : null,
         },
       })
@@ -386,7 +406,7 @@ async function handleOrderCreated(orderData: any) {
           creditsGranted: 0, // Subscriptions don't grant credits directly
           price: Math.round(orderData.attributes.subtotal * 100),
           currency: orderData.attributes.currency,
-          status: orderData.attributes.status.toUpperCase(),
+          status: mapOrderStatusToPurchaseStatus(orderData.attributes.status),
           completedAt: orderData.attributes.status === "paid" ? new Date() : null,
         },
       })
