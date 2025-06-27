@@ -12,7 +12,6 @@ interface SubscriptionPlan {
   variantId: string
   name: string
   price: number
-  yearlyPrice?: number
   interval: "month" | "year"
   features: string[]
   dailyCredits: number
@@ -40,8 +39,7 @@ const plans: SubscriptionPlan[] = [
   {
     variantId: "4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff",
     name: "Pro",
-    price: 19,
-    yearlyPrice: 190,
+    price: 9.99,
     interval: "month",
     features: [
       "10 daily credits",
@@ -55,13 +53,13 @@ const plans: SubscriptionPlan[] = [
     ],
     dailyCredits: 10,
     popular: true,
-    checkoutUrl: "https://email-craft-hawiyat.lemonsqueezy.com/checkout/buy/4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff",
+    checkoutUrl:
+      "https://email-craft-hawiyat.lemonsqueezy.com/checkout/buy/4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff",
   },
   {
     variantId: "9caf7213-1e8c-4ef0-913f-8a01004ffdfa",
     name: "Enterprise",
-    price: 99,
-    yearlyPrice: 990,
+    price: 49.99,
     interval: "month",
     features: [
       "Unlimited credits",
@@ -74,7 +72,8 @@ const plans: SubscriptionPlan[] = [
       "Custom training",
     ],
     dailyCredits: -1, // Unlimited
-    checkoutUrl: "https://email-craft-hawiyat.lemonsqueezy.com/checkout/buy/9caf7213-1e8c-4ef0-913f-8a01004ffdfa",
+    checkoutUrl:
+      "https://email-craft-hawiyat.lemonsqueezy.com/checkout/buy/9caf7213-1e8c-4ef0-913f-8a01004ffdfa",
   },
 ]
 
@@ -96,13 +95,8 @@ export function SubscriptionPlans() {
 
     try {
       setLoading(plan.variantId)
-
-      // Add a small delay for better UX
       await new Promise((resolve) => setTimeout(resolve, 500))
-
-      // Redirect directly to LemonSqueezy checkout
       window.open(plan.checkoutUrl, "_blank")
-
       toast({
         title: "Redirecting to Checkout",
         description: `Opening ${plan.name} plan checkout in a new tab...`,
@@ -159,39 +153,40 @@ export function SubscriptionPlans() {
 
       {/* Plans Grid */}
       <motion.div
-        className="grid gap-8 md:grid-cols-3 max-w-5xl mx-auto"
+        className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto"
         variants={containerVariants}
         initial="hidden"
         animate="visible"
       >
-        {plans.map((plan, index) => (
+        {plans.map((plan) => (
           <motion.div key={plan.variantId} variants={cardVariants} whileHover={{ y: -4 }}>
-            <Card
-              className={`relative h-full transition-all duration-200 ${
+            <Card className={`relative h-full transition-all duration-200 flex flex-col ${
                 plan.popular
                   ? "border-2 border-foreground shadow-lg"
                   : plan.current
                     ? "border-2 border-green-500"
                     : "border hover:border-muted-foreground/50"
-              }`}
-            >
+              }`}>
+              {/* Badges */}
               {plan.popular && (
-                <div className="absolute -top-3 left-1/2 transform -translate-x-1/2">
-                  <Badge className="bg-foreground text-background px-3 py-1 text-xs font-medium">Most Popular</Badge>
-                </div>
+                <Badge className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-foreground text-background px-3 py-1 text-xs font-medium">
+                  Most Popular
+                </Badge>
               )}
-
               {plan.current && (
-                <div className="absolute mt-auto -top-3 left-1/2 transform -translate-x-1/2">
-                  <Badge className="bg-green-500 text-white px-3 py-1 text-xs font-medium">Current Plan</Badge>
-                </div>
+                <Badge className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-green-500 text-white px-3 py-1 text-xs font-medium">
+                  Current Plan
+                </Badge>
               )}
 
-              <CardHeader className="pb-8">
+              {/* Card Header */}
+              <CardHeader className="pb-4">
                 <div className="space-y-1">
                   <CardTitle className="text-xl font-semibold">{plan.name}</CardTitle>
                   <CardDescription>
-                    {plan.dailyCredits === -1 ? "Unlimited daily credits" : `${plan.dailyCredits} credits per day`}
+                    {plan.dailyCredits === -1
+                      ? "Unlimited daily credits"
+                      : `${plan.dailyCredits} credits per day`}
                   </CardDescription>
                 </div>
 
@@ -200,26 +195,24 @@ export function SubscriptionPlans() {
                     <span className="text-4xl font-bold tracking-tight">${plan.price}</span>
                     {plan.price > 0 && <span className="text-muted-foreground ml-1">/month</span>}
                   </div>
-                  {plan.yearlyPrice && (
-                    <p className="text-sm text-muted-foreground mt-1">
-                      ${plan.yearlyPrice}/year (save ${plan.price * 12 - plan.yearlyPrice})
-                    </p>
-                  )}
                 </div>
               </CardHeader>
 
-              <CardContent className="space-y-6">
+              {/* Card Content */}
+              <CardContent className="flex-1 flex flex-col justify-between space-y-6">
+                {/* Features List */}
                 <ul className="space-y-3">
-                  {plan.features.map((feature, featureIndex) => (
-                    <li key={featureIndex} className="flex items-start gap-3">
+                  {plan.features.map((feature, idx) => (
+                    <li key={idx} className="flex items-start gap-3">
                       <Check className="h-4 w-4 text-green-500 mt-0.5 flex-shrink-0" />
                       <span className="text-sm text-muted-foreground">{feature}</span>
                     </li>
                   ))}
                 </ul>
 
+                {/* Action Button */}
                 <Button
-                  className={`w-full ${
+                  className={`w-full mt-4 ${
                     plan.popular
                       ? "bg-foreground text-background hover:bg-foreground/90"
                       : plan.current
@@ -252,7 +245,7 @@ export function SubscriptionPlans() {
         ))}
       </motion.div>
 
-      {/* Direct Checkout Notice */}
+      {/* Secure Checkout Notice */}
       <motion.div
         className="text-center p-6 bg-card/50 backdrop-blur border border-border/50 rounded-xl"
         initial={{ opacity: 0, y: 20 }}
