@@ -1,4 +1,4 @@
-"use client"
+
 
 import { BillingHistory } from "@/components/billing/billing-history"
 
