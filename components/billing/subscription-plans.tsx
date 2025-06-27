@@ -182,7 +182,7 @@ export function SubscriptionPlans() {
               )}
 
               {plan.current && (
-                <div className="absolute -top-3 left-1/2 transform -translate-x-1/2">
+                <div className="absolute mt-auto -top-3 left-1/2 transform -translate-x-1/2">
                   <Badge className="bg-green-500 text-white px-3 py-1 text-xs font-medium">Current Plan</Badge>
                 </div>
               )}
