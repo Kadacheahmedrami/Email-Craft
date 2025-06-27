@@ -293,58 +293,114 @@ async function handleOrderCreated(orderData: any) {
     const userId = customData.user_id
     const creditsGranted = customData.credits
     const purchaseType = customData.type
+    const userEmail = orderData.attributes?.user_email
 
     console.log("Order data:", {
       id: orderData.id,
       status: orderData.attributes?.status,
+      userEmail: userEmail,
       customData: customData,
       userId: userId,
       creditsGranted: creditsGranted,
       purchaseType: purchaseType,
+      firstOrderItem: orderData.attributes?.first_order_item,
     })
 
-    if (!userId || purchaseType !== "credit_pack") {
-      console.log("⚠️ Skipping order - not a credit pack or no user ID")
+    // Handle credit pack orders (with custom data)
+    if (purchaseType === "credit_pack" && userId) {
+      console.log(`👤 Processing credit pack order for user: ${userId}`)
+
+      // Create purchase record
+      const purchase = await prisma.purchase.create({
+        data: {
+          userId: userId,
+          lemonSqueezyId: orderData.id,
+          type: "CREDIT_PACK",
+          productName: orderData.attributes.first_order_item?.product_name,
+          creditsGranted: parseInt(creditsGranted),
+          price: Math.round(orderData.attributes.subtotal * 100),
+          currency: orderData.attributes.currency,
+          status: orderData.attributes.status.toUpperCase(),
+          completedAt: orderData.attributes.status === "paid" ? new Date() : null,
+        },
+      })
+
+      console.log("✅ Purchase record created:", {
+        id: purchase.id,
+        creditsGranted: purchase.creditsGranted,
+        status: purchase.status,
+      })
+
+      // Add credits to user if order is paid
+      if (orderData.attributes.status === "paid") {
+        const userUpdate = await prisma.user.update({
+          where: { id: userId },
+          data: {
+            credits: {
+              increment: parseInt(creditsGranted),
+            },
+          },
+        })
+        console.log(`✅ Credits added to user. New balance: ${userUpdate.credits}`)
+      } else {
+        console.log("ℹ️ Order not paid yet, credits not added")
+      }
       return
     }
 
-    console.log(`👤 Processing credit pack order for user: ${userId}`)
+    // Handle subscription orders (fallback when no custom data)
+    if (!userId && userEmail) {
+      console.log(`📧 Attempting to find user by email: ${userEmail}`)
+      
+      // Try to find user by email
+      const user = await prisma.user.findUnique({
+        where: { email: userEmail }
+      })
 
-    // Create purchase record
-    const purchase = await prisma.purchase.create({
-      data: {
-        userId: userId,
-        lemonSqueezyId: orderData.id,
-        type: "CREDIT_PACK",
-        productName: orderData.attributes.first_order_item?.product_name,
-        creditsGranted: parseInt(creditsGranted),
-        price: Math.round(orderData.attributes.subtotal * 100),
-        currency: orderData.attributes.currency,
-        status: orderData.attributes.status.toUpperCase(),
-        completedAt: orderData.attributes.status === "paid" ? new Date() : null,
-      },
-    })
+      if (!user) {
+        console.log("⚠️ No user found with email, skipping order processing")
+        return
+      }
 
-    console.log("✅ Purchase record created:", {
-      id: purchase.id,
-      creditsGranted: purchase.creditsGranted,
-      status: purchase.status,
-    })
+      console.log(`👤 Found user by email: ${user.id}`)
 
-    // Add credits to user if order is paid
-    if (orderData.attributes.status === "paid") {
-      const userUpdate = await prisma.user.update({
-        where: { id: userId },
+      // Determine if this is a subscription order
+      const productName = orderData.attributes.first_order_item?.product_name?.toLowerCase() || ""
+      let planType: "PRO" | "ENTERPRISE" | null = null
+      let purchaseTypeEnum: "SUBSCRIPTION" | "CREDIT_PACK" = "SUBSCRIPTION"
+
+      if (productName.includes("enterprise")) {
+        planType = "ENTERPRISE"
+      } else if (productName.includes("pro")) {
+        planType = "PRO"
+      }
+
+      // Create purchase record for subscription
+      const purchase = await prisma.purchase.create({
         data: {
-          credits: {
-            increment: parseInt(creditsGranted),
-          },
+          userId: user.id,
+          lemonSqueezyId: orderData.id,
+          type: purchaseTypeEnum,
+          productName: orderData.attributes.first_order_item?.product_name || "Unknown Product",
+          planType: planType,
+          creditsGranted: 0, // Subscriptions don't grant credits directly
+          price: Math.round(orderData.attributes.subtotal * 100),
+          currency: orderData.attributes.currency,
+          status: orderData.attributes.status.toUpperCase(),
+          completedAt: orderData.attributes.status === "paid" ? new Date() : null,
         },
       })
-      console.log(`✅ Credits added to user. New balance: ${userUpdate.credits}`)
-    } else {
-      console.log("ℹ️ Order not paid yet, credits not added")
+
+      console.log("✅ Subscription purchase record created:", {
+        id: purchase.id,
+        planType: purchase.planType,
+        status: purchase.status,
+      })
+
+      return
     }
+
+    console.log("⚠️ Skipping order - no user identification method available")
 
   } catch (error) {
     console.error("❌ Error handling order created:", error)
