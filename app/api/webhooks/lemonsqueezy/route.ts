@@ -417,6 +417,62 @@ async function handleOrderCreated(orderData: any) {
         status: purchase.status,
       })
 
+      // 🔥 THIS WAS THE MISSING PART - Actually update the user's subscription status
+      if (orderData.attributes.status === "paid" && planType) {
+        console.log("💰 Order is paid, updating user subscription status...")
+        
+        // Calculate subscription end date (default to 30 days for one-time purchases)
+        const subscriptionEndsAt = new Date()
+        subscriptionEndsAt.setMonth(subscriptionEndsAt.getMonth() + 1) // Add 1 month
+        
+        const userUpdate = await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            isPro: planType === "PRO",
+            isEnterprise: planType === "ENTERPRISE",
+            planType: planType,
+            subscriptionEndsAt: subscriptionEndsAt,
+            lemonSqueezyCustomerId: orderData.attributes.customer_id,
+          },
+        })
+
+        console.log("✅ User subscription status updated:", {
+          userId: userUpdate.id,
+          isPro: userUpdate.isPro,
+          isEnterprise: userUpdate.isEnterprise,
+          planType: userUpdate.planType,
+          subscriptionEndsAt: userUpdate.subscriptionEndsAt,
+        })
+
+        // Also create a subscription record if it doesn't exist
+        try {
+          const subscription = await prisma.subscription.create({
+            data: {
+              userId: user.id,
+              lemonSqueezyId: orderData.id, // Using order ID as placeholder
+              status: "ACTIVE",
+              planName: orderData.attributes.first_order_item?.product_name || "Pro Plan",
+              planType: planType,
+              price: Math.round(orderData.attributes.subtotal * 100),
+              currency: orderData.attributes.currency,
+              currentPeriodStart: new Date(),
+              currentPeriodEnd: subscriptionEndsAt,
+              cancelAtPeriodEnd: false,
+            },
+          })
+
+          console.log("✅ Subscription record created:", {
+            id: subscription.id,
+            planType: subscription.planType,
+            status: subscription.status,
+          })
+        } catch (subscriptionError) {
+          console.log("ℹ️ Subscription record already exists or couldn't be created:", subscriptionError)
+        }
+      } else {
+        console.log("ℹ️ Order not paid or no plan type determined, user status unchanged")
+      }
+
       return
     }
 
