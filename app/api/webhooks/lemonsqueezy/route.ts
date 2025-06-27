@@ -145,59 +145,6 @@ function mapOrderStatusToPurchaseStatus(lemonSqueezyStatus: string): "PENDING" |
   }
 }
 
-// Helper function to calculate subscription end date
-function calculateSubscriptionEndDate(intervalUnit: string = "month", intervalCount: number = 1): Date {
-  const endDate = new Date()
-  
-  switch (intervalUnit.toLowerCase()) {
-    case "day":
-      endDate.setDate(endDate.getDate() + intervalCount)
-      break
-    case "week":
-      endDate.setDate(endDate.getDate() + (intervalCount * 7))
-      break
-    case "month":
-      endDate.setMonth(endDate.getMonth() + intervalCount)
-      break
-    case "year":
-      endDate.setFullYear(endDate.getFullYear() + intervalCount)
-      break
-    default:
-      // Default to 1 month
-      endDate.setMonth(endDate.getMonth() + 1)
-  }
-  
-  return endDate
-}
-
-// Optional: Create audit log entry
-async function createAuditLog(
-  userId: string, 
-  action: string, 
-  details: any, 
-  lemonSqueezyId: string
-) {
-  try {
-    // Uncomment if you have an audit log table
-    /*
-    await prisma.auditLog.create({
-      data: {
-        userId,
-        action,
-        details: JSON.stringify(details),
-        source: "lemonsqueezy_webhook",
-        externalId: lemonSqueezyId,
-        createdAt: new Date(),
-      },
-    })
-    */
-    console.log(`📝 Audit log: ${action} for user ${userId}`)
-  } catch (error) {
-    console.error("❌ Failed to create audit log:", error)
-    // Don't throw - audit logs shouldn't break the main flow
-  }
-}
-
 async function handleSubscriptionEvent(subscriptionData: any) {
   try {
     console.log("📋 Processing subscription event...")
@@ -359,32 +306,18 @@ async function handleSubscriptionCancellation(subscriptionData: any) {
 }
 
 async function handleOrderCreated(orderData: any) {
-  const lemonSqueezyOrderId = orderData.id
-  
   try {
     console.log("🛍️ Processing order creation...")
-    
-    // 🔒 IDEMPOTENCY CHECK: Prevent duplicate processing
-    console.log(`🔍 Checking if order ${lemonSqueezyOrderId} already processed...`)
-    const existingPurchase = await prisma.purchase.findFirst({
-      where: { lemonSqueezyId: lemonSqueezyOrderId }
-    })
-    
-    if (existingPurchase) {
-      console.log(`⚠️ Order ${lemonSqueezyOrderId} already processed, skipping...`)
-      return { success: true, message: "Order already processed" }
-    }
     
     const customData = orderData.attributes?.custom || {}
     const userId = customData.user_id
     const creditsGranted = customData.credits
     const purchaseType = customData.type
     const userEmail = orderData.attributes?.user_email
-    const orderStatus = orderData.attributes?.status
 
     console.log("Order data:", {
-      id: lemonSqueezyOrderId,
-      status: orderStatus,
+      id: orderData.id,
+      status: orderData.attributes?.status,
       userEmail: userEmail,
       customData: customData,
       userId: userId,
@@ -393,192 +326,105 @@ async function handleOrderCreated(orderData: any) {
       firstOrderItem: orderData.attributes?.first_order_item,
     })
 
-    // 🔄 TRANSACTION: Ensure atomicity
-    const result = await prisma.$transaction(async (tx) => {
-      // Handle credit pack orders (with custom data)
-      if (purchaseType === "credit_pack" && userId) {
-        console.log(`👤 Processing credit pack order for user: ${userId}`)
+    // Handle credit pack orders (with custom data)
+    if (purchaseType === "credit_pack" && userId) {
+      console.log(`👤 Processing credit pack order for user: ${userId}`)
 
-        // Verify user exists
-        const user = await tx.user.findUnique({
-          where: { id: userId }
-        })
-        
-        if (!user) {
-          throw new Error(`User ${userId} not found`)
-        }
+      // Create purchase record
+      const purchase = await prisma.purchase.create({
+        data: {
+          userId: userId,
+          lemonSqueezyId: orderData.id,
+          type: "CREDIT_PACK",
+          productName: orderData.attributes.first_order_item?.product_name,
+          creditsGranted: parseInt(creditsGranted),
+          price: Math.round(orderData.attributes.subtotal * 100),
+          currency: orderData.attributes.currency,
+          status: mapOrderStatusToPurchaseStatus(orderData.attributes.status),
+          completedAt: orderData.attributes.status === "paid" ? new Date() : null,
+        },
+      })
 
-        // Create purchase record
-        const purchase = await tx.purchase.create({
+      console.log("✅ Purchase record created:", {
+        id: purchase.id,
+        creditsGranted: purchase.creditsGranted,
+        status: purchase.status,
+      })
+
+      // Add credits to user if order is paid
+      if (orderData.attributes.status === "paid") {
+        const userUpdate = await prisma.user.update({
+          where: { id: userId },
           data: {
-            userId: userId,
-            lemonSqueezyId: lemonSqueezyOrderId,
-            type: "CREDIT_PACK",
-            productName: orderData.attributes.first_order_item?.product_name,
-            creditsGranted: parseInt(creditsGranted),
-            price: Math.round(orderData.attributes.subtotal * 100),
-            currency: orderData.attributes.currency,
-            status: mapOrderStatusToPurchaseStatus(orderStatus),
-            completedAt: orderStatus === "paid" ? new Date() : null,
+            credits: {
+              increment: parseInt(creditsGranted),
+            },
           },
         })
+        console.log(`✅ Credits added to user. New balance: ${userUpdate.credits}`)
+      } else {
+        console.log("ℹ️ Order not paid yet, credits not added")
+      }
+      return
+    }
 
-        console.log("✅ Purchase record created:", {
-          id: purchase.id,
-          creditsGranted: purchase.creditsGranted,
-          status: purchase.status,
-        })
+    // Handle subscription orders (fallback when no custom data)
+    if (!userId && userEmail) {
+      console.log(`📧 Attempting to find user by email: ${userEmail}`)
+      
+      // Try to find user by email
+      const user = await prisma.user.findUnique({
+        where: { email: userEmail }
+      })
 
-        // Add credits to user if order is paid
-        if (orderStatus === "paid") {
-          const userUpdate = await tx.user.update({
-            where: { id: userId },
-            data: {
-              credits: {
-                increment: parseInt(creditsGranted),
-              },
-            },
-          })
-          console.log(`✅ Credits added to user. New balance: ${userUpdate.credits}`)
-          
-          // Create audit log
-          await createAuditLog(
-            userId, 
-            "CREDITS_ADDED", 
-            { creditsAdded: creditsGranted, newBalance: userUpdate.credits },
-            lemonSqueezyOrderId
-          )
-        } else {
-          console.log("ℹ️ Order not paid yet, credits not added")
-        }
-        
-        return { type: "credit_pack", purchase }
+      if (!user) {
+        console.log("⚠️ No user found with email, skipping order processing")
+        return
       }
 
-      // Handle subscription orders (fallback when no custom data)
-      if (!userId && userEmail) {
-        console.log(`📧 Attempting to find user by email: ${userEmail}`)
-        
-        // Try to find user by email
-        const user = await tx.user.findUnique({
-          where: { email: userEmail }
-        })
+      console.log(`👤 Found user by email: ${user.id}`)
 
-        if (!user) {
-          console.log("⚠️ No user found with email, skipping order processing")
-          return { type: "no_user", message: "User not found" }
-        }
+      // Determine if this is a subscription order
+      const productName = orderData.attributes.first_order_item?.product_name?.toLowerCase() || ""
+      let planType: "PRO" | "ENTERPRISE" | null = null
+      let purchaseTypeEnum: "SUBSCRIPTION" | "CREDIT_PACK" = "SUBSCRIPTION"
 
-        console.log(`👤 Found user by email: ${user.id}`)
-
-        // Determine if this is a subscription order
-        const productName = orderData.attributes.first_order_item?.product_name?.toLowerCase() || ""
-        let planType: "PRO" | "ENTERPRISE" | null = null
-        let purchaseTypeEnum: "SUBSCRIPTION" | "CREDIT_PACK" = "SUBSCRIPTION"
-
-        if (productName.includes("enterprise")) {
-          planType = "ENTERPRISE"
-        } else if (productName.includes("pro")) {
-          planType = "PRO"
-        }
-
-        if (!planType) {
-          console.log("⚠️ Could not determine plan type from product name")
-          return { type: "unknown_plan", message: "Unknown plan type" }
-        }
-
-        // Create purchase record for subscription
-        const purchase = await tx.purchase.create({
-          data: {
-            userId: user.id,
-            lemonSqueezyId: lemonSqueezyOrderId,
-            type: purchaseTypeEnum,
-            productName: orderData.attributes.first_order_item?.product_name || "Unknown Product",
-            planType: planType,
-            creditsGranted: 0, // Subscriptions don't grant credits directly
-            price: Math.round(orderData.attributes.subtotal * 100),
-            currency: orderData.attributes.currency,
-            status: mapOrderStatusToPurchaseStatus(orderStatus),
-            completedAt: orderStatus === "paid" ? new Date() : null,
-          },
-        })
-
-        console.log("✅ Subscription purchase record created:", {
-          id: purchase.id,
-          planType: purchase.planType,
-          status: purchase.status,
-        })
-
-        // 🚀 UPGRADE USER PLAN if order is paid
-        if (orderStatus === "paid" && planType) {
-          console.log(`🔄 Upgrading user plan to: ${planType}`)
-          
-          // Calculate subscription end date (you may want to get this from LemonSqueezy API or product settings)
-          const subscriptionEndsAt = calculateSubscriptionEndDate("month", 1) // Adjust as needed
-          
-          const userUpdate = await tx.user.update({
-            where: { id: user.id },
-            data: {
-              isPro: planType === "PRO",
-              isEnterprise: planType === "ENTERPRISE", 
-              planType: planType,
-              subscriptionEndsAt: subscriptionEndsAt,
-              lemonSqueezyCustomerId: orderData.attributes.customer_id,
-            },
-          })
-
-          console.log("✅ User plan upgraded:", {
-            userId: userUpdate.id,
-            isPro: userUpdate.isPro,
-            isEnterprise: userUpdate.isEnterprise,
-            planType: userUpdate.planType,
-            subscriptionEndsAt: userUpdate.subscriptionEndsAt,
-          })
-
-          // Create audit log
-          await createAuditLog(
-            user.id, 
-            "PLAN_UPGRADED", 
-            { 
-              fromPlan: "FREE", 
-              toPlan: planType, 
-              subscriptionEndsAt: subscriptionEndsAt.toISOString() 
-            },
-            lemonSqueezyOrderId
-          )
-        } else {
-          console.log("ℹ️ Order not paid yet or plan type unknown, user plan not upgraded")
-        }
-
-        return { type: "subscription", purchase, user }
+      if (productName.includes("enterprise")) {
+        planType = "ENTERPRISE"
+      } else if (productName.includes("pro")) {
+        planType = "PRO"
       }
 
-      console.log("⚠️ Skipping order - no user identification method available")
-      return { type: "no_identification", message: "No user identification available" }
-    })
+      // Create purchase record for subscription
+      const purchase = await prisma.purchase.create({
+        data: {
+          userId: user.id,
+          lemonSqueezyId: orderData.id,
+          type: purchaseTypeEnum,
+          productName: orderData.attributes.first_order_item?.product_name || "Unknown Product",
+          planType: planType,
+          creditsGranted: 0, // Subscriptions don't grant credits directly
+          price: Math.round(orderData.attributes.subtotal * 100),
+          currency: orderData.attributes.currency,
+          status: mapOrderStatusToPurchaseStatus(orderData.attributes.status),
+          completedAt: orderData.attributes.status === "paid" ? new Date() : null,
+        },
+      })
 
-    console.log("🎉 Transaction completed successfully:", result.type)
-    return result
+      console.log("✅ Subscription purchase record created:", {
+        id: purchase.id,
+        planType: purchase.planType,
+        status: purchase.status,
+      })
+
+      return
+    }
+
+    console.log("⚠️ Skipping order - no user identification method available")
 
   } catch (error) {
     console.error("❌ Error handling order created:", error)
     console.error("Order data that caused error:", JSON.stringify(orderData, null, 2))
-    
-    // Optionally create an error audit log
-    try {
-      await createAuditLog(
-        "system", 
-        "ORDER_PROCESSING_FAILED", 
-        { 
-          error: error instanceof Error ? error.message : String(error),
-          lemonSqueezyOrderId: lemonSqueezyOrderId
-        },
-        lemonSqueezyOrderId
-      )
-    } catch (auditError) {
-      console.error("Failed to create error audit log:", auditError)
-    }
-    
     throw error
   }
 }
