@@ -20,11 +20,15 @@ model User {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   // Credit & Subscription Management
-  credits              Int       @default(3) // Start with 3 free credits
-  isPro                Boolean   @default(false) @map("is_pro")
-  lastCreditRefill     DateTime? @map("last_credit_refill")
-  subscriptionEndsAt   DateTime? @map("subscription_ends_at")
-  lemonSqueezyCustomerId String? @unique @map("lemonsqueezy_customer_id")
+  credits              Int         @default(3) // Start with 3 free credits
+  dailyCreditsUsed     Int         @default(0) @map("daily_credits_used") // Track daily usage
+  lastDailyReset       DateTime?   @map("last_daily_reset") // Track when daily credits were last reset
+  isPro                Boolean     @default(false) @map("is_pro")
+  isEnterprise         Boolean     @default(false) @map("is_enterprise")
+  planType             PlanType    @default(FREE) @map("plan_type")
+  lastCreditRefill     DateTime?   @map("last_credit_refill")
+  subscriptionEndsAt   DateTime?   @map("subscription_ends_at")
+  lemonSqueezyCustomerId String?   @unique @map("lemonsqueezy_customer_id")
 
   // Relations
   chats         Chat[]
@@ -43,8 +47,9 @@ model Subscription {
   userId                String            @map("user_id") @db.Uuid
   lemonSqueezyId        String            @unique @map("lemonsqueezy_id")
   status                SubscriptionStatus
-  planName              String            @map("plan_name") // "Pro Monthly"
-  price                 Int               // Price in cents (e.g., 900 for $9.00)
+  planName              String            @map("plan_name") // "Pro Monthly", "Enterprise Monthly"
+  planType              PlanType          @map("plan_type") // FREE, PRO, ENTERPRISE
+  price                 Int               // Price in cents (e.g., 999 for $9.99, 4999 for $49.99)
   currency              String            @default("USD")
   currentPeriodStart    DateTime          @map("current_period_start")
   currentPeriodEnd      DateTime          @map("current_period_end")
@@ -57,6 +62,7 @@ model Subscription {
 
   @@index([userId])
   @@index([status])
+  @@index([planType])
   @@index([currentPeriodEnd])
   @@map("subscriptions")
 }
@@ -66,7 +72,8 @@ model Purchase {
   userId            String        @map("user_id") @db.Uuid
   lemonSqueezyId    String        @unique @map("lemonsqueezy_id")
   type              PurchaseType
-  productName       String        @map("product_name") // "20 Credits Pack"
+  productName       String        @map("product_name") // "20 Credits Pack", "Pro Monthly", "Enterprise Monthly"
+  planType          PlanType?     @map("plan_type") // For subscription purchases
   creditsGranted    Int           @map("credits_granted") // For credit packs
   price             Int           // Price in cents
   currency          String        @default("USD")
@@ -79,6 +86,7 @@ model Purchase {
 
   @@index([userId])
   @@index([status])
+  @@index([planType])
   @@index([completedAt])
   @@map("purchases")
 }
@@ -238,8 +246,9 @@ enum SubscriptionStatus {
 }
 
 enum PurchaseType {
-  CREDIT_PACK @map("credit_pack")
-  ONE_TIME    @map("one_time")
+  CREDIT_PACK   @map("credit_pack")
+  SUBSCRIPTION  @map("subscription")
+  ONE_TIME      @map("one_time")
 }
 
 enum PurchaseStatus {
@@ -247,4 +256,10 @@ enum PurchaseStatus {
   COMPLETED @map("completed")
   FAILED    @map("failed")
   REFUNDED  @map("refunded")
+}
+
+enum PlanType {
+  FREE       @map("free")
+  PRO        @map("pro")
+  ENTERPRISE @map("enterprise")
 }
