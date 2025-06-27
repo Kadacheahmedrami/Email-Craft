@@ -1,4 +1,4 @@
-"use client"
+
 
 import { CreditsOverview } from "@/components/billing/credits-overview"
 
