@@ -135,6 +135,7 @@ async function handleSubscriptionEvent(subscriptionData: any) {
     console.log("Subscription data:", {
       id: subscriptionData.id,
       status: subscriptionData.attributes?.status,
+      productName: subscriptionData.attributes?.product_name,
       customData: customData,
       userId: userId,
     })
@@ -147,10 +148,39 @@ async function handleSubscriptionEvent(subscriptionData: any) {
 
     console.log(`👤 Processing subscription for user: ${userId}`)
 
+    // Determine plan type based on product name or custom data
+    const productName = subscriptionData.attributes?.product_name?.toLowerCase() || ""
+    let planType = "PRO" // Default to PRO
+    let isPro = false
+    let isEnterprise = false
+
+    // You can customize this logic based on your product naming convention
+    if (productName.includes("enterprise") || customData.plan_type === "enterprise") {
+      planType = "ENTERPRISE"
+      isEnterprise = true
+      isPro = false // Enterprise users are not "pro", they're enterprise
+    } else if (productName.includes("pro") || customData.plan_type === "pro") {
+      planType = "PRO"
+      isPro = true
+      isEnterprise = false
+    }
+
+    // Only set as active if subscription status is active
+    const isActive = subscriptionData.attributes.status === "active"
+    
+    console.log("Plan determination:", {
+      productName,
+      determinedPlanType: planType,
+      isPro: isPro && isActive,
+      isEnterprise: isEnterprise && isActive,
+      isActive
+    })
+
     const subscription = await prisma.subscription.upsert({
       where: { lemonSqueezyId: subscriptionData.id },
       update: {
         status: subscriptionData.attributes.status.toUpperCase(),
+        planType: planType as any, // Cast to PlanType enum
         currentPeriodStart: new Date(subscriptionData.attributes.current_period_start),
         currentPeriodEnd: new Date(subscriptionData.attributes.current_period_end),
         cancelAtPeriodEnd: subscriptionData.attributes.cancel_at_period_end,
@@ -160,6 +190,7 @@ async function handleSubscriptionEvent(subscriptionData: any) {
         lemonSqueezyId: subscriptionData.id,
         status: subscriptionData.attributes.status.toUpperCase(),
         planName: subscriptionData.attributes.product_name,
+        planType: planType as any, // Cast to PlanType enum
         price: Math.round(subscriptionData.attributes.sub_total * 100),
         currency: subscriptionData.attributes.currency,
         currentPeriodStart: new Date(subscriptionData.attributes.current_period_start),
@@ -171,14 +202,17 @@ async function handleSubscriptionEvent(subscriptionData: any) {
     console.log("✅ Subscription upserted:", {
       id: subscription.id,
       status: subscription.status,
+      planType: subscription.planType,
       userId: subscription.userId,
     })
 
-    // Update user Pro status
+    // Update user with appropriate plan status
     const userUpdate = await prisma.user.update({
       where: { id: userId },
       data: {
-        isPro: subscriptionData.attributes.status === "active",
+        isPro: isPro && isActive,
+        isEnterprise: isEnterprise && isActive,
+        planType: isActive ? (planType as any) : "FREE", // Reset to FREE if not active
         subscriptionEndsAt: new Date(subscriptionData.attributes.current_period_end),
         lemonSqueezyCustomerId: subscriptionData.attributes.customer_id,
       },
@@ -187,6 +221,8 @@ async function handleSubscriptionEvent(subscriptionData: any) {
     console.log("✅ User updated:", {
       userId: userUpdate.id,
       isPro: userUpdate.isPro,
+      isEnterprise: userUpdate.isEnterprise,
+      planType: userUpdate.planType,
       subscriptionEndsAt: userUpdate.subscriptionEndsAt,
     })
 
@@ -227,15 +263,19 @@ async function handleSubscriptionCancellation(subscriptionData: any) {
 
     console.log("✅ Subscription marked as cancelled")
 
-    // Only update isPro if subscription is immediately cancelled
+    // Only update user plan if subscription is immediately cancelled
     if (subscriptionData.attributes.status === "cancelled") {
       await prisma.user.update({
         where: { id: userId },
-        data: { isPro: false },
+        data: { 
+          isPro: false,
+          isEnterprise: false,
+          planType: "FREE"
+        },
       })
-      console.log("✅ User Pro status set to false")
+      console.log("✅ User plan downgraded to FREE")
     } else {
-      console.log("ℹ️ User Pro status unchanged (cancellation at period end)")
+      console.log("ℹ️ User plan unchanged (cancellation at period end)")
     }
 
   } catch (error) {
