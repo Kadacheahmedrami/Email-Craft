@@ -147,7 +147,7 @@ export function CreditStore() {
         {creditPacks.map((pack, index) => (
           <motion.div key={pack.variantId} variants={cardVariants} whileHover={{ y: -4 }}>
             <Card
-              className={`relative h-full transition-all duration-200 ${
+              className={`relative h-full flex flex-col transition-all duration-200 ${
                 pack.popular ? "border-2 border-foreground shadow-lg" : "border hover:border-muted-foreground/50"
               }`}
             >
@@ -185,8 +185,8 @@ export function CreditStore() {
                 </div>
               </CardHeader>
 
-              <CardContent className="space-y-6">
-                <div className="space-y-3">
+              <CardContent className="flex flex-col flex-grow">
+                <div className="space-y-3 flex-grow">
                   <div className="flex items-center gap-2 text-sm">
                     <Check className="h-4 w-4 text-green-500" />
                     <span className="text-muted-foreground">{pack.credits + (pack.bonus || 0)} total credits</span>
@@ -205,24 +205,26 @@ export function CreditStore() {
                   </div>
                 </div>
 
-                <Button
-                  className={`w-full ${pack.popular ? "bg-foreground text-background hover:bg-foreground/90" : ""}`}
-                  variant={pack.popular ? "default" : "outline"}
-                  onClick={() => handlePurchase(pack)}
-                  disabled={loading === pack.variantId}
-                >
-                  {loading === pack.variantId ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Creating checkout...
-                    </>
-                  ) : (
-                    <>
-                      Purchase Credits
-                      <ArrowRight className="h-4 w-4 ml-2" />
-                    </>
-                  )}
-                </Button>
+                <div className="mt-6">
+                  <Button
+                    className={`w-full ${pack.popular ? "bg-foreground text-background hover:bg-foreground/90" : ""}`}
+                    variant={pack.popular ? "default" : "outline"}
+                    onClick={() => handlePurchase(pack)}
+                    disabled={loading === pack.variantId}
+                  >
+                    {loading === pack.variantId ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Creating checkout...
+                      </>
+                    ) : (
+                      <>
+                        Purchase Credits
+                        <ArrowRight className="h-4 w-4 ml-2" />
+                      </>
+                    )}
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           </motion.div>
