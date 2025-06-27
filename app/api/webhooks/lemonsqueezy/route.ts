@@ -6,72 +6,146 @@ import { prisma } from "@/lib/prisma"
 import crypto from "crypto"
 
 export async function POST(req: NextRequest) {
+  console.log("=== WEBHOOK REQUEST START ===")
+  
   try {
+    // Log request headers
+    console.log("Request headers:", {
+      signature: req.headers.get("x-signature"),
+      contentType: req.headers.get("content-type"),
+      userAgent: req.headers.get("user-agent"),
+    })
+
     const body = await req.text()
+    console.log("Request body length:", body.length)
+    console.log("Request body preview:", body.substring(0, 200) + "...")
+
     const signature = req.headers.get("x-signature")
 
     if (!signature) {
+      console.error("❌ SIGNATURE MISSING: No x-signature header found")
       return NextResponse.json({ error: "No signature" }, { status: 401 })
     }
+
+    console.log("✅ Signature found:", signature)
 
     // Verify webhook signature
     const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET
     
     if (!secret) {
-      console.error("LEMONSQUEEZY_WEBHOOK_SECRET is not defined in environment variables")
+      console.error("❌ WEBHOOK SECRET MISSING: LEMONSQUEEZY_WEBHOOK_SECRET is not defined in environment variables")
       return NextResponse.json({ error: "Webhook secret not configured" }, { status: 500 })
     }
 
+    console.log("✅ Webhook secret found (length):", secret.length)
+
+    // Create HMAC
     const hmac = crypto.createHmac("sha256", secret)
     hmac.update(body, "utf8")
     const digest = Buffer.from(hmac.digest("hex"), "utf8")
-    const checksum = Buffer.from(signature.replace("sha256=", ""), "utf8")
+    
+    // Parse signature
+    const cleanSignature = signature.replace("sha256=", "")
+    const checksum = Buffer.from(cleanSignature, "utf8")
+
+    console.log("Signature verification details:", {
+      originalSignature: signature,
+      cleanSignature: cleanSignature,
+      digestLength: digest.length,
+      checksumLength: checksum.length,
+      digestPreview: digest.toString().substring(0, 20) + "...",
+      checksumPreview: checksum.toString().substring(0, 20) + "...",
+    })
 
     if (!crypto.timingSafeEqual(digest, checksum)) {
+      console.error("❌ SIGNATURE VERIFICATION FAILED")
+      console.error("Expected digest:", digest.toString())
+      console.error("Received checksum:", checksum.toString())
+      console.error("Body hash (for debugging):", crypto.createHash('sha256').update(body).digest('hex'))
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }
 
-    const event = JSON.parse(body)
-    const eventName = event.meta.event_name
+    console.log("✅ Signature verification successful")
+
+    // Parse event data
+    let event
+    try {
+      event = JSON.parse(body)
+      console.log("✅ JSON parsing successful")
+    } catch (parseError) {
+      console.error("❌ JSON parsing failed:", parseError)
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 })
+    }
+
+    const eventName = event.meta?.event_name
     const eventData = event.data
 
-    console.log(`Processing webhook: ${eventName}`)
+    if (!eventName) {
+      console.error("❌ No event name found in webhook data")
+      console.log("Event structure:", JSON.stringify(event, null, 2))
+      return NextResponse.json({ error: "No event name" }, { status: 400 })
+    }
+
+    console.log(`🎯 Processing webhook: ${eventName}`)
+    console.log("Event data preview:", JSON.stringify(eventData, null, 2).substring(0, 500) + "...")
 
     switch (eventName) {
       case "subscription_created":
       case "subscription_updated":
+        console.log("📋 Handling subscription event...")
         await handleSubscriptionEvent(eventData)
+        console.log("✅ Subscription event handled successfully")
         break
 
       case "subscription_cancelled":
       case "subscription_expired":
+        console.log("❌ Handling subscription cancellation...")
         await handleSubscriptionCancellation(eventData)
+        console.log("✅ Subscription cancellation handled successfully")
         break
 
       case "order_created":
+        console.log("🛍️ Handling order creation...")
         await handleOrderCreated(eventData)
+        console.log("✅ Order creation handled successfully")
         break
 
       default:
-        console.log(`Unhandled webhook event: ${eventName}`)
+        console.log(`⚠️ Unhandled webhook event: ${eventName}`)
     }
 
+    console.log("=== WEBHOOK REQUEST SUCCESS ===")
     return NextResponse.json({ success: true })
+    
   } catch (error) {
-    console.error("Webhook error:", error)
+    console.error("=== WEBHOOK REQUEST FAILED ===")
+    console.error("❌ Webhook error:", error)
+    console.error("Error stack:", error instanceof Error ? error.stack : "No stack trace")
     return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 })
   }
 }
 
 async function handleSubscriptionEvent(subscriptionData: any) {
   try {
-    const customData = subscriptionData.attributes.custom || {}
+    console.log("📋 Processing subscription event...")
+    
+    const customData = subscriptionData.attributes?.custom || {}
     const userId = customData.user_id
 
+    console.log("Subscription data:", {
+      id: subscriptionData.id,
+      status: subscriptionData.attributes?.status,
+      customData: customData,
+      userId: userId,
+    })
+
     if (!userId) {
-      console.error("No user_id in subscription webhook")
+      console.error("❌ No user_id in subscription webhook custom data")
+      console.log("Available custom data keys:", Object.keys(customData))
       return
     }
+
+    console.log(`👤 Processing subscription for user: ${userId}`)
 
     const subscription = await prisma.subscription.upsert({
       where: { lemonSqueezyId: subscriptionData.id },
@@ -94,8 +168,14 @@ async function handleSubscriptionEvent(subscriptionData: any) {
       },
     })
 
+    console.log("✅ Subscription upserted:", {
+      id: subscription.id,
+      status: subscription.status,
+      userId: subscription.userId,
+    })
+
     // Update user Pro status
-    await prisma.user.update({
+    const userUpdate = await prisma.user.update({
       where: { id: userId },
       data: {
         isPro: subscriptionData.attributes.status === "active",
@@ -103,18 +183,39 @@ async function handleSubscriptionEvent(subscriptionData: any) {
         lemonSqueezyCustomerId: subscriptionData.attributes.customer_id,
       },
     })
+
+    console.log("✅ User updated:", {
+      userId: userUpdate.id,
+      isPro: userUpdate.isPro,
+      subscriptionEndsAt: userUpdate.subscriptionEndsAt,
+    })
+
   } catch (error) {
-    console.error("Error handling subscription event:", error)
+    console.error("❌ Error handling subscription event:", error)
+    console.error("Subscription data that caused error:", JSON.stringify(subscriptionData, null, 2))
     throw error
   }
 }
 
 async function handleSubscriptionCancellation(subscriptionData: any) {
   try {
-    const customData = subscriptionData.attributes.custom || {}
+    console.log("❌ Processing subscription cancellation...")
+    
+    const customData = subscriptionData.attributes?.custom || {}
     const userId = customData.user_id
 
-    if (!userId) return
+    console.log("Cancellation data:", {
+      id: subscriptionData.id,
+      status: subscriptionData.attributes?.status,
+      userId: userId,
+    })
+
+    if (!userId) {
+      console.error("❌ No user_id in cancellation webhook")
+      return
+    }
+
+    console.log(`👤 Processing cancellation for user: ${userId}`)
 
     await prisma.subscription.update({
       where: { lemonSqueezyId: subscriptionData.id },
@@ -124,35 +225,58 @@ async function handleSubscriptionCancellation(subscriptionData: any) {
       },
     })
 
+    console.log("✅ Subscription marked as cancelled")
+
     // Only update isPro if subscription is immediately cancelled
     if (subscriptionData.attributes.status === "cancelled") {
       await prisma.user.update({
         where: { id: userId },
         data: { isPro: false },
       })
+      console.log("✅ User Pro status set to false")
+    } else {
+      console.log("ℹ️ User Pro status unchanged (cancellation at period end)")
     }
+
   } catch (error) {
-    console.error("Error handling subscription cancellation:", error)
+    console.error("❌ Error handling subscription cancellation:", error)
+    console.error("Cancellation data that caused error:", JSON.stringify(subscriptionData, null, 2))
     throw error
   }
 }
 
 async function handleOrderCreated(orderData: any) {
   try {
-    const customData = orderData.attributes.custom || {}
+    console.log("🛍️ Processing order creation...")
+    
+    const customData = orderData.attributes?.custom || {}
     const userId = customData.user_id
     const creditsGranted = customData.credits
     const purchaseType = customData.type
 
-    if (!userId || purchaseType !== "credit_pack") return
+    console.log("Order data:", {
+      id: orderData.id,
+      status: orderData.attributes?.status,
+      customData: customData,
+      userId: userId,
+      creditsGranted: creditsGranted,
+      purchaseType: purchaseType,
+    })
+
+    if (!userId || purchaseType !== "credit_pack") {
+      console.log("⚠️ Skipping order - not a credit pack or no user ID")
+      return
+    }
+
+    console.log(`👤 Processing credit pack order for user: ${userId}`)
 
     // Create purchase record
-    await prisma.purchase.create({
+    const purchase = await prisma.purchase.create({
       data: {
         userId: userId,
         lemonSqueezyId: orderData.id,
         type: "CREDIT_PACK",
-        productName: orderData.attributes.first_order_item.product_name,
+        productName: orderData.attributes.first_order_item?.product_name,
         creditsGranted: parseInt(creditsGranted),
         price: Math.round(orderData.attributes.subtotal * 100),
         currency: orderData.attributes.currency,
@@ -161,9 +285,15 @@ async function handleOrderCreated(orderData: any) {
       },
     })
 
+    console.log("✅ Purchase record created:", {
+      id: purchase.id,
+      creditsGranted: purchase.creditsGranted,
+      status: purchase.status,
+    })
+
     // Add credits to user if order is paid
     if (orderData.attributes.status === "paid") {
-      await prisma.user.update({
+      const userUpdate = await prisma.user.update({
         where: { id: userId },
         data: {
           credits: {
@@ -171,9 +301,14 @@ async function handleOrderCreated(orderData: any) {
           },
         },
       })
+      console.log(`✅ Credits added to user. New balance: ${userUpdate.credits}`)
+    } else {
+      console.log("ℹ️ Order not paid yet, credits not added")
     }
+
   } catch (error) {
-    console.error("Error handling order created:", error)
+    console.error("❌ Error handling order created:", error)
+    console.error("Order data that caused error:", JSON.stringify(orderData, null, 2))
     throw error
   }
 }
