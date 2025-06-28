@@ -18,6 +18,8 @@ import {
   ImageIcon,
   ArrowDown,
   CheckCircle2,
+  Coins,
+  Crown,
 } from "lucide-react"
 
 interface Message {
@@ -27,6 +29,13 @@ interface Message {
   generatedTemplate?: string
   createdAt: string
   metadata?: any
+}
+
+interface UserCredits {
+  credits: number
+  isPro: boolean
+  subscriptionEndsAt?: string
+  activeSubscription?: any
 }
 
 interface ChatInterfaceProps {
@@ -60,11 +69,38 @@ export function ChatInterface({
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [chatTitle, setChatTitle] = useState("New Chat")
   const [imageCount, setImageCount] = useState(0)
+  const [userCredits, setUserCredits] = useState<UserCredits | null>(null)
+  const [isLoadingCredits, setIsLoadingCredits] = useState(false)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollAreaRef = useRef<HTMLDivElement>(null)
+
+  // Fetch user credits - Fixed to prevent infinite loop
+  const fetchUserCredits = useCallback(async () => {
+    if (isLoadingCredits) return
+    
+    setIsLoadingCredits(true)
+    try {
+      const response = await fetch("/api/user/credits")
+      if (response.ok) {
+        const data = await response.json()
+        if (data.success) {
+          setUserCredits(data.data)
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching user credits:", error)
+    } finally {
+      setIsLoadingCredits(false)
+    }
+  }, []) // Removed isLoadingCredits from dependencies to prevent loop
+
+  // Load credits on component mount - Fixed to only run once
+  useEffect(() => {
+    fetchUserCredits()
+  }, []) // Removed fetchUserCredits from dependencies to prevent loop
 
   // Update image count when uploadedImages changes
   useEffect(() => {
@@ -107,10 +143,19 @@ export function ChatInterface({
     }
   }, [conversation.length, scrollToBottom])
 
+  // Helper function to check if user has sufficient credits
+  const hasCredits = userCredits && userCredits.credits > 0
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
     if (!input.trim() || isGenerating) return
+
+    // Check if user has enough credits
+    if (!hasCredits) {
+      alert("You don't have enough credits to send a message. Please upgrade to Pro or wait for your daily credits to refill.")
+      return
+    }
 
     const userMessageContent = input.trim()
     setInput("")
@@ -223,6 +268,9 @@ export function ChatInterface({
           const finalConversation = [...updatedConversation, fallbackMessage]
           onConversationChange(finalConversation)
         }
+
+        // Refresh credits after successful AI response
+        fetchUserCredits()
       } else {
         throw new Error(aiData.error || "Failed to generate template")
       }
@@ -260,6 +308,9 @@ export function ChatInterface({
         const finalConversation = [...updatedConversation, errorMessage]
         onConversationChange(finalConversation)
       }
+
+      // Still refresh credits even on error (in case credits were deducted)
+      fetchUserCredits()
     } finally {
       onGeneratingChange(false)
     }
@@ -311,6 +362,29 @@ export function ChatInterface({
     }
   }
 
+  // Credits display component
+  const CreditsDisplay = ({ className = "" }: { className?: string }) => {
+    if (!userCredits) return null
+
+    return (
+      <div className={`flex items-center gap-2 ${className}`}>
+        {userCredits.isPro ? (
+          <Badge variant="default" className="gap-1 bg-gradient-to-r from-yellow-500 to-orange-500 text-white">
+            <Crown className="h-3 w-3" />
+            <span className="hidden sm:inline">Pro</span>
+          </Badge>
+        ) : null}
+        <Badge 
+          variant={userCredits.credits > 0 ? "secondary" : "destructive"} 
+          className="gap-1"
+        >
+          <Coins className="h-3 w-3" />
+          <span>{userCredits.credits} credit{userCredits.credits !== 1 ? "s" : ""}</span>
+        </Badge>
+      </div>
+    )
+  }
+
   // Render centered welcome screen with input
   const renderWelcomeScreen = () => (
     <div className="flex-1 flex flex-col items-center justify-center p-4 max-w-4xl mx-auto">
@@ -334,14 +408,19 @@ export function ChatInterface({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Describe the email template you want to create..."
+              placeholder={
+                !hasCredits
+                  ? "No credits remaining. Upgrade to Pro or wait for daily refill..."
+                  : "Describe the email template you want to create..."
+              }
               className="min-h-[100px] max-h-[300px] resize-none border-0 bg-transparent text-lg p-4 pr-16 focus-visible:ring-0 focus-visible:ring-offset-0"
+              disabled={!hasCredits}
             />
             <div className="absolute right-3 bottom-3">
               <Button
                 type="submit"
                 size="lg"
-                disabled={!input.trim() || isGenerating}
+                disabled={!input.trim() || isGenerating || !hasCredits}
                 className="rounded-xl shadow-md h-12 w-12 p-0"
               >
                 {isGenerating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
@@ -356,6 +435,7 @@ export function ChatInterface({
             <div className="w-2 h-2 rounded-full bg-green-500" />
             <span>Memory enabled</span>
           </div>
+          <CreditsDisplay />
           {imageCount > 0 && (
             <Badge variant="secondary" className="gap-1">
               <ImageIcon className="h-3 w-3" />
@@ -371,6 +451,7 @@ export function ChatInterface({
           variant="outline"
           className="justify-start text-left h-auto p-4 hover:shadow-md transition-all"
           onClick={() => handleQuickStart("Create a modern newsletter template with a hero section")}
+          disabled={!hasCredits}
         >
           <div className="text-left">
             <div className="font-medium text-base">📧 Newsletter template</div>
@@ -381,6 +462,7 @@ export function ChatInterface({
           variant="outline"
           className="justify-start text-left h-auto p-4 hover:shadow-md transition-all"
           onClick={() => handleQuickStart("Design a welcome email for new users")}
+          disabled={!hasCredits}
         >
           <div className="text-left">
             <div className="font-medium text-base">👋 Welcome email</div>
@@ -391,6 +473,7 @@ export function ChatInterface({
           variant="outline"
           className="justify-start text-left h-auto p-4 hover:shadow-md transition-all"
           onClick={() => handleQuickStart("Generate a professional invoice email template")}
+          disabled={!hasCredits}
         >
           <div className="text-left">
             <div className="font-medium text-base">💼 Invoice template</div>
@@ -413,6 +496,7 @@ export function ChatInterface({
           <Badge variant="default" className="text-xs">
             Memory: ON
           </Badge>
+          <CreditsDisplay />
         </div>
       </div>
 
@@ -428,6 +512,7 @@ export function ChatInterface({
           <Badge variant="default" className="text-xs">
             Memory: ON
           </Badge>
+          <CreditsDisplay />
         </div>
       </div>
 
@@ -584,16 +669,20 @@ export function ChatInterface({
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Continue the conversation or ask me to modify the template..."
+                    placeholder={
+                      !hasCredits
+                        ? "No credits remaining. Please upgrade or wait for daily refill..."
+                        : "Continue the conversation or ask me to modify the template..."
+                    }
                     className="min-h-[60px] max-h-[200px] resize-none border-0 bg-transparent text-lg p-4 pr-16 focus-visible:ring-0 focus-visible:ring-offset-0"
-                    disabled={isGenerating}
+                    disabled={isGenerating || !hasCredits}
                   />
 
                   <div className="absolute right-3 bottom-3">
                     <Button
                       type="submit"
                       size="lg"
-                      disabled={!input.trim() || isGenerating}
+                      disabled={!input.trim() || isGenerating || !hasCredits}
                       className="rounded-lg shadow-sm h-10 w-10 p-0"
                     >
                       {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
@@ -611,7 +700,10 @@ export function ChatInterface({
                     )}
                     <span className="text-sm text-muted-foreground">Press Enter to send, Shift+Enter for new line</span>
                   </div>
-                  <div className="text-sm text-muted-foreground">Chat: {chatId.substring(0, 8)}...</div>
+                  <div className="flex items-center gap-2">
+                    <CreditsDisplay className="text-xs" />
+                    <div className="text-sm text-muted-foreground">Chat: {chatId.substring(0, 8)}...</div>
+                  </div>
                 </div>
               </div>
 
@@ -626,6 +718,7 @@ export function ChatInterface({
                   <Badge variant="default" className="text-xs">
                     Memory ON
                   </Badge>
+                  <CreditsDisplay />
                 </div>
                 <div className="text-xs text-muted-foreground">Chat: {chatId.substring(0, 8)}...</div>
               </div>
