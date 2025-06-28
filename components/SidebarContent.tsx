@@ -90,6 +90,10 @@ export function SidebarContent({
     }
   }
 
+  const navigateToProfile = () => {
+    router.push("/profile")
+  }
+
   return (
     <>
       {/* Header */}
@@ -195,9 +199,14 @@ export function SidebarContent({
                 {theme === "dark" ? <Sun className="h-4 w-4 mr-2" /> : <Moon className="h-4 w-4 mr-2" />}
                 {theme === "dark" ? "Light" : "Dark"}
               </Button>
-              <Button variant="ghost" size="sm" className="h-8 px-2 text-xs">
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                onClick={navigateToProfile}
+                className="h-8 px-2 text-xs"
+              >
                 <Settings className="h-4 w-4 mr-2" />
-                Settings
+                Profile
               </Button>
             </div>
             
@@ -265,7 +274,12 @@ export function SidebarContent({
             {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
           </Button>
 
-          <Button variant="ghost" size="sm" className="w-10 h-10 p-0 rounded-lg">
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            onClick={navigateToProfile}
+            className="w-10 h-10 p-0 rounded-lg"
+          >
             <Settings className="h-5 w-5" />
           </Button>
 
