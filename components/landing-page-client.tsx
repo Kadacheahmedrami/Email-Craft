@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { ArrowRight, Mail, Sparkles, Github, Twitter, ChevronDown } from "lucide-react"
+import { ArrowRight, Mail, Sparkles, Github, Twitter, ChevronDown, User } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -69,6 +69,10 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
 
   const Start = () => {
     router.push(`/chat`)
+  }
+
+  const goToProfile = () => {
+    router.push(`/profile`)
   }
 
   // Animation variants
@@ -223,6 +227,10 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
             <ThemeToggle />
             <Button variant="outline" size="sm" onClick={Start}>
               Start Building
+            </Button>
+            <Button variant="ghost" size="sm" onClick={goToProfile}>
+              <User className="h-4 w-4 mr-2" />
+              Profile
             </Button>
           </div>
         </motion.nav>
