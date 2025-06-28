@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ArrowRight, Mail, Sparkles, Github, Twitter, ChevronDown, User } from "lucide-react"
@@ -209,7 +210,14 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
               variants={pulseVariants}
               animate="animate"
             >
-              <Mail className="h-5 w-5 text-primary-foreground" />
+            
+              <Image 
+              src="/email-craft-min.png" 
+              alt="EmailCraft Logo" 
+              width={20} 
+              height={20} 
+              className="h-10 w-10 rounded-xl " 
+              />
             </motion.div>
             <div>
               <h1 className="font-bold text-xl tracking-tight">EmailCraft</h1>
