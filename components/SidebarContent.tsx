@@ -1,5 +1,6 @@
 "use client"
 
+import Image from "next/image"
 import { useState, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -102,8 +103,14 @@ export function SidebarContent({
           <>
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <Link href="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
-                <div className="w-8 h-8 bg-gradient-to-br from-primary to-primary/80 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <Mail className="h-4 w-4 text-primary-foreground" />
+                <div className="h-12 w-12 bg-gradient-to-br from-primary to-primary/80 rounded-lg flex items-center justify-center flex-shrink-0">
+                  <Image 
+                               src="/email-craft-min.png" 
+                               alt="EmailCraft Logo" 
+                               width={40} 
+                               height={40} 
+                               className="h-12 w-12 rounded-xl " 
+                               />
                 </div>
                 <div className="min-w-0 flex-1">
                   <h1 className="font-semibold text-lg tracking-tight truncate">EmailCraft</h1>
