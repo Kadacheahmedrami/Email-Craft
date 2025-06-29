@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { useUserCredits } from "@/contexts/user-credits-context"
-import { Zap, Crown, Clock, AlertTriangle, RefreshCw } from "lucide-react"
+import { useUserCredits, getDailyCreditLimit, getPlanDisplayName } from "@/contexts/user-credits-context"
+import { Zap, Crown, Clock, AlertTriangle, RefreshCw, Shield } from "lucide-react"
 
 export function CreditsOverview() {
   const { userCredits, loading, error, refetch } = useUserCredits()
@@ -20,7 +20,10 @@ export function CreditsOverview() {
     setRefreshing(false)
   }
 
-  const getDailyCredits = () => (userCredits?.isPro ? 10 : 3)
+  const getDailyCredits = () => {
+    if (!userCredits) return 3
+    return getDailyCreditLimit(userCredits.planType)
+  }
 
   const getCreditsProgress = () => {
     if (!userCredits) return 0
@@ -39,6 +42,58 @@ export function CreditsOverview() {
     const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
 
     return `${hours}h ${minutes}m`
+  }
+
+  const getPlanIcon = () => {
+    if (!userCredits) return Crown
+    
+    switch (userCredits.planType) {
+      case "ENTERPRISE":
+        return Shield
+      case "PRO":
+        return Crown
+      default:
+        return Zap
+    }
+  }
+
+  const getPlanColor = () => {
+    if (!userCredits) return "from-muted to-muted/80"
+    
+    switch (userCredits.planType) {
+      case "ENTERPRISE":
+        return "from-purple-500 to-purple-600"
+      case "PRO":
+        return "from-yellow-500 to-yellow-600"
+      default:
+        return "from-muted to-muted/80"
+    }
+  }
+
+  const getPlanTextColor = () => {
+    if (!userCredits) return "text-muted-foreground"
+    
+    switch (userCredits.planType) {
+      case "ENTERPRISE":
+        return "text-white"
+      case "PRO":
+        return "text-white"
+      default:
+        return "text-muted-foreground"
+    }
+  }
+
+  const getPlanBadgeColor = () => {
+    if (!userCredits) return ""
+    
+    switch (userCredits.planType) {
+      case "ENTERPRISE":
+        return "bg-purple-500/10 text-purple-600 border-purple-500/20"
+      case "PRO":
+        return "bg-yellow-500/10 text-yellow-600 border-yellow-500/20"
+      default:
+        return ""
+    }
   }
 
   if (loading) {
@@ -74,6 +129,8 @@ export function CreditsOverview() {
   }
 
   if (!userCredits) return null
+
+  const PlanIcon = getPlanIcon()
 
   return (
     <motion.div
@@ -126,22 +183,16 @@ export function CreditsOverview() {
           <Card className="bg-card/50 backdrop-blur border border-border/50 hover:border-primary/30 transition-all duration-300 hover:shadow-lg">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Plan Status</CardTitle>
-              <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                  userCredits.isPro
-                    ? "bg-gradient-to-br from-yellow-500 to-yellow-600"
-                    : "bg-gradient-to-br from-muted to-muted/80"
-                }`}
-              >
-                <Crown className={`h-4 w-4 ${userCredits.isPro ? "text-white" : "text-muted-foreground"}`} />
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center bg-gradient-to-br ${getPlanColor()}`}>
+                <PlanIcon className={`h-4 w-4 ${getPlanTextColor()}`} />
               </div>
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-2">
-                <div className="text-3xl font-bold">{userCredits.isPro ? "Pro" : "Free"}</div>
-                {userCredits.isPro && (
-                  <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
-                    <Crown className="h-3 w-3 mr-1" />
+                <div className="text-3xl font-bold">{getPlanDisplayName(userCredits.planType).replace(" Plan", "")}</div>
+                {(userCredits.isPro || userCredits.isEnterprise) && (
+                  <Badge variant="secondary" className={getPlanBadgeColor()}>
+                    <PlanIcon className="h-3 w-3 mr-1" />
                     Active
                   </Badge>
                 )}
@@ -180,14 +231,22 @@ export function CreditsOverview() {
           <Alert className="border-yellow-500/30 bg-yellow-500/10 backdrop-blur">
             <AlertTriangle className="h-4 w-4 text-yellow-500" />
             <AlertDescription className="flex items-center justify-between">
-              <span>You're running low on credits! Consider upgrading to Pro for more daily credits.</span>
-              <Button
-                size="sm"
-                className="ml-4 bg-gradient-to-r from-primary to-blue-600 hover:from-primary/90 hover:to-blue-600/90"
-                asChild
-              >
-                <a href="/profile/plans">Upgrade Now</a>
-              </Button>
+              <span>
+                You're running low on credits! 
+                {userCredits.planType === "FREE" 
+                  ? " Consider upgrading to Pro or Enterprise for more daily credits."
+                  : " Your credits will refill at midnight."
+                }
+              </span>
+              {userCredits.planType === "FREE" && (
+                <Button
+                  size="sm"
+                  className="ml-4 bg-gradient-to-r from-primary to-blue-600 hover:from-primary/90 hover:to-blue-600/90"
+                  asChild
+                >
+                  <a href="/profile/plans">Upgrade Now</a>
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         </motion.div>
@@ -203,7 +262,7 @@ export function CreditsOverview() {
           <Card className="bg-card/50 backdrop-blur border border-border/50 hover:border-primary/30 transition-all duration-300">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Crown className="h-5 w-5 text-yellow-500" />
+                <PlanIcon className={`h-5 w-5 ${userCredits.isEnterprise ? "text-purple-500" : "text-yellow-500"}`} />
                 Active Subscription
               </CardTitle>
               <CardDescription>Your current subscription details and billing information</CardDescription>
@@ -227,6 +286,10 @@ export function CreditsOverview() {
                     className={
                       userCredits.activeSubscription.status === "ACTIVE"
                         ? "bg-green-500/10 text-green-600 border-green-500/20"
+                        : userCredits.activeSubscription.status === "CANCELLED"
+                        ? "bg-red-500/10 text-red-600 border-red-500/20"
+                        : userCredits.activeSubscription.status === "PAST_DUE"
+                        ? "bg-orange-500/10 text-orange-600 border-orange-500/20"
                         : ""
                     }
                   >
@@ -253,6 +316,15 @@ export function CreditsOverview() {
                   </AlertDescription>
                 </Alert>
               )}
+
+              {userCredits.activeSubscription.status === "PAST_DUE" && (
+                <Alert className="border-red-500/50 bg-red-500/10">
+                  <AlertTriangle className="h-4 w-4 text-red-500" />
+                  <AlertDescription>
+                    Your subscription payment is past due. Please update your payment method to continue your subscription.
+                  </AlertDescription>
+                </Alert>
+              )}
             </CardContent>
           </Card>
         </motion.div>
@@ -274,8 +346,7 @@ export function CreditsOverview() {
               <div className="space-y-2">
                 <h4 className="font-medium">Daily Refill</h4>
                 <p className="text-sm text-muted-foreground">
-                  Your credits refill every day at midnight.{" "}
-                  {userCredits.isPro ? "Pro users get 10" : "Free users get 3"} credits daily.
+                  Your credits refill every day at midnight. {getPlanDisplayName(userCredits.planType)} users get {getDailyCredits()} credits daily.
                 </p>
               </div>
               <div className="space-y-2">
@@ -287,8 +358,12 @@ export function CreditsOverview() {
               <div className="space-y-2">
                 <h4 className="font-medium">Upgrade Benefits</h4>
                 <p className="text-sm text-muted-foreground">
-                  Pro users get {userCredits.isPro ? "10" : "7 more"} daily credits plus priority support and advanced
-                  features.
+                  {userCredits.planType === "FREE" 
+                    ? "Pro users get 7 more daily credits, Enterprise users get 47 more, plus priority support and advanced features."
+                    : userCredits.planType === "PRO"
+                    ? "Consider Enterprise for 40 more daily credits plus advanced features and priority support."
+                    : "You have our highest tier with maximum daily credits and premium features."
+                  }
                 </p>
               </div>
               <div className="space-y-2">
