@@ -10,7 +10,7 @@ import { usePathname } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { UserCreditsProvider, useUserCredits } from "@/contexts/user-credits-context"
+import { UserCreditsProvider, useUserCredits, getPlanDisplayName } from "@/contexts/user-credits-context"
 import { ThemeProvider } from "@/components/theme-provider"
 import { ThemeToggle } from "@/components/theme-toggle"
 import {
@@ -26,6 +26,7 @@ import {
   AlertTriangle,
   MessageSquare,
   Home,
+  Shield,
 } from "lucide-react"
 
 const navigation = [
@@ -84,23 +85,84 @@ function ProfileLayoutContent({ children, session }: ProfileLayoutClientProps) {
     })
   }
 
+  const getPlanBadge = () => {
+    if (loading || !userCredits) return null
+
+    if (userCredits.isEnterprise) {
+      return (
+        <Badge
+          variant="secondary"
+          className="hidden md:flex px-4 py-2 bg-gradient-to-r from-purple-500/10 to-pink-500/10 text-purple-600 border-purple-500/20 backdrop-blur-sm"
+        >
+          <Shield className="h-4 w-4 mr-2" />
+          Enterprise
+        </Badge>
+      )
+    }
+
+    if (userCredits.isPro) {
+      return (
+        <Badge
+          variant="secondary"
+          className="hidden md:flex px-4 py-2 bg-primary/10 text-primary border-primary/20 backdrop-blur-sm"
+        >
+          <Sparkles className="h-4 w-4 mr-2" />
+          Pro Account
+        </Badge>
+      )
+    }
+
+    return (
+      <Badge
+        variant="secondary"
+        className="hidden md:flex px-4 py-2 bg-gray-500/10 text-gray-600 border-gray-500/20 backdrop-blur-sm"
+      >
+        <User className="h-4 w-4 mr-2" />
+        Free Account
+      </Badge>
+    )
+  }
+
+  const getNextBillingInfo = () => {
+    if (!userCredits?.activeSubscription) return "-"
+    
+    const { activeSubscription } = userCredits
+    
+    if (activeSubscription.status === "CANCELLED" || activeSubscription.cancelAtPeriodEnd) {
+      return "Cancelled"
+    }
+    
+    if (activeSubscription.status === "EXPIRED") {
+      return "Expired"
+    }
+    
+    if (activeSubscription.status === "PAST_DUE") {
+      return "Past Due"
+    }
+    
+    if (activeSubscription.status === "PAUSED") {
+      return "Paused"
+    }
+    
+    return formatDate(activeSubscription.currentPeriodEnd)
+  }
+
+  const getPlanColor = (planType: string) => {
+    switch (planType) {
+      case "ENTERPRISE":
+        return "text-purple-600"
+      case "PRO":
+        return "text-blue-500"
+      default:
+        return "text-gray-500"
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5 relative overflow-hidden">
       {/* Animated Background */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <motion.div
-          className="absolute w-96 h-96 bg-gradient-to-r from-primary/20 to-purple-500/20 rounded-full blur-3xl"
-          animate={{
-            x: [0, 100, 0],
-            y: [0, -50, 0],
-            scale: [1, 1.2, 1],
-          }}
-          transition={{
-            duration: 20,
-            repeat: Number.POSITIVE_INFINITY,
-            ease: "easeInOut",
-          }}
-        />
+       
         <div className="absolute inset-0 bg-[linear-gradient(rgba(59,130,246,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(59,130,246,0.05)_1px,transparent_1px)] bg-[size:100px_100px]" />
       </div>
 
@@ -146,24 +208,7 @@ function ProfileLayoutContent({ children, session }: ProfileLayoutClientProps) {
                 </Button>
 
                 {/* Account Status Badges */}
-                {!loading && userCredits?.isPro && (
-                  <Badge
-                    variant="secondary"
-                    className="hidden md:flex px-4 py-2 bg-primary/10 text-primary border-primary/20 backdrop-blur-sm"
-                  >
-                    <Sparkles className="h-4 w-4 mr-2" />
-                    Pro Account
-                  </Badge>
-                )}
-                {!loading && userCredits && !userCredits.isPro && (
-                  <Badge
-                    variant="secondary"
-                    className="hidden md:flex px-4 py-2 bg-gray-500/10 text-gray-600 border-gray-500/20 backdrop-blur-sm"
-                  >
-                    <User className="h-4 w-4 mr-2" />
-                    Free Account
-                  </Badge>
-                )}
+                {getPlanBadge()}
 
                 <Button
                   variant="ghost"
@@ -259,18 +304,20 @@ function ProfileLayoutContent({ children, session }: ProfileLayoutClientProps) {
                       </div>
                       <div className="flex justify-between text-sm">
                         <span className="text-muted-foreground">Plan</span>
-                        <span className={`font-medium ${userCredits.isPro ? "text-blue-500" : "text-gray-500"}`}>
-                          {userCredits.isPro ? "Pro" : "Free"}
+                        <span className={`font-medium ${getPlanColor(userCredits.planType)}`}>
+                          {getPlanDisplayName(userCredits.planType)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Status</span>
+                        <span className="font-medium">
+                          {userCredits.activeSubscription?.status || "No Subscription"}
                         </span>
                       </div>
                       <div className="flex justify-between text-sm">
                         <span className="text-muted-foreground">Next Billing</span>
                         <span className="font-medium">
-                          {userCredits.activeSubscription && !userCredits.activeSubscription.cancelAtPeriodEnd
-                            ? formatDate(userCredits.activeSubscription.currentPeriodEnd)
-                            : userCredits.activeSubscription?.cancelAtPeriodEnd
-                              ? "Cancelled"
-                              : "-"}
+                          {getNextBillingInfo()}
                         </span>
                       </div>
                       <div className="flex justify-between text-sm">
