@@ -1,5 +1,5 @@
 // =======================
-// 5. POST /api/webhooks/lemonsqueezy - Handle LemonSqueezy webhooks
+// Improved LemonSqueezy Webhook Handler
 // =======================
 import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
@@ -125,7 +125,26 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// Helper function to map LemonSqueezy status to PurchaseStatus enum
+// IMPROVED: Better status mapping for subscriptions
+function mapLemonSqueezyStatusToSubscriptionStatus(lemonSqueezyStatus: string): "ACTIVE" | "CANCELLED" | "EXPIRED" | "PAST_DUE" | "PAUSED" {
+  switch (lemonSqueezyStatus?.toLowerCase()) {
+    case "active":
+      return "ACTIVE"
+    case "cancelled":
+      return "CANCELLED"
+    case "expired":
+      return "EXPIRED"
+    case "past_due":
+      return "PAST_DUE"
+    case "paused":
+      return "PAUSED"
+    default:
+      console.warn(`Unknown LemonSqueezy subscription status: ${lemonSqueezyStatus}, defaulting to ACTIVE`)
+      return "ACTIVE"
+  }
+}
+
+// Helper function to map LemonSqueezy order status to PurchaseStatus enum
 function mapOrderStatusToPurchaseStatus(lemonSqueezyStatus: string): "PENDING" | "COMPLETED" | "FAILED" | "REFUNDED" {
   switch (lemonSqueezyStatus?.toLowerCase()) {
     case "paid":
@@ -140,11 +159,55 @@ function mapOrderStatusToPurchaseStatus(lemonSqueezyStatus: string): "PENDING" |
     case "refunded":
       return "REFUNDED"
     default:
-      console.warn(`Unknown LemonSqueezy status: ${lemonSqueezyStatus}, defaulting to PENDING`)
+      console.warn(`Unknown LemonSqueezy order status: ${lemonSqueezyStatus}, defaulting to PENDING`)
       return "PENDING"
   }
 }
 
+// Helper function to properly extend subscription time
+function calculateSubscriptionEndDate(currentEndDate: Date | null, monthsToAdd: number = 1): Date {
+  const now = new Date()
+  let baseDate: Date
+  
+  // If user has an active subscription (end date is in the future), extend from that date
+  if (currentEndDate && currentEndDate > now) {
+    baseDate = new Date(currentEndDate)
+    console.log(`🔄 Extending existing subscription from: ${baseDate.toISOString()}`)
+  } else {
+    // No active subscription or expired, start from now
+    baseDate = new Date(now)
+    console.log(`🆕 Starting new subscription from: ${baseDate.toISOString()}`)
+  }
+  
+  // Add the specified months
+  baseDate.setMonth(baseDate.getMonth() + monthsToAdd)
+  
+  console.log(`📅 New subscription end date: ${baseDate.toISOString()}`)
+  return baseDate
+}
+
+// Helper function to determine subscription duration based on product
+function getSubscriptionDuration(productName: string, customData: any): number {
+  // Check custom data first
+  if (customData?.duration_months) {
+    return parseInt(customData.duration_months)
+  }
+  
+  // Check product name for duration hints
+  const productLower = productName?.toLowerCase() || ""
+  if (productLower.includes("annual") || productLower.includes("yearly")) {
+    return 12
+  } else if (productLower.includes("quarterly")) {
+    return 3
+  } else if (productLower.includes("monthly")) {
+    return 1
+  }
+  
+  // Default to 1 month
+  return 1
+}
+
+// IMPROVED: Better error handling and required field validation
 async function handleSubscriptionEvent(subscriptionData: any) {
   try {
     console.log("📋 Processing subscription event...")
@@ -168,9 +231,16 @@ async function handleSubscriptionEvent(subscriptionData: any) {
 
     console.log(`👤 Processing subscription for user: ${userId}`)
 
+    // Validate required fields from LemonSqueezy
+    const attributes = subscriptionData.attributes
+    if (!attributes.current_period_start || !attributes.current_period_end) {
+      console.error("❌ Missing required period dates from LemonSqueezy")
+      return
+    }
+
     // Determine plan type based on product name or custom data
-    const productName = subscriptionData.attributes?.product_name?.toLowerCase() || ""
-    let planType = "PRO" // Default to PRO
+    const productName = attributes.product_name?.toLowerCase() || ""
+    let planType: "PRO" | "ENTERPRISE" = "PRO" // Default to PRO
     let isPro = false
     let isEnterprise = false
 
@@ -185,37 +255,43 @@ async function handleSubscriptionEvent(subscriptionData: any) {
       isEnterprise = false
     }
 
-    // Only set as active if subscription status is active
-    const isActive = subscriptionData.attributes.status === "active"
+    // Map status using improved function
+    const subscriptionStatus = mapLemonSqueezyStatusToSubscriptionStatus(attributes.status)
+    const isActive = subscriptionStatus === "ACTIVE"
     
     console.log("Plan determination:", {
       productName,
       determinedPlanType: planType,
       isPro: isPro && isActive,
       isEnterprise: isEnterprise && isActive,
-      isActive
+      isActive,
+      subscriptionStatus
     })
 
+    // FIXED: Use correct field names and handle pricing properly
+    const price = Math.round((attributes.subtotal || attributes.sub_total || 0) * 100)
+    
     const subscription = await prisma.subscription.upsert({
       where: { lemonSqueezyId: subscriptionData.id },
       update: {
-        status: subscriptionData.attributes.status.toUpperCase(),
-        planType: planType as any, // Cast to PlanType enum
-        currentPeriodStart: new Date(subscriptionData.attributes.current_period_start),
-        currentPeriodEnd: new Date(subscriptionData.attributes.current_period_end),
-        cancelAtPeriodEnd: subscriptionData.attributes.cancel_at_period_end,
+        status: subscriptionStatus,
+        planType: planType,
+        price: price,
+        currentPeriodStart: new Date(attributes.current_period_start),
+        currentPeriodEnd: new Date(attributes.current_period_end),
+        cancelAtPeriodEnd: attributes.cancel_at_period_end || false,
       },
       create: {
         userId: userId,
         lemonSqueezyId: subscriptionData.id,
-        status: subscriptionData.attributes.status.toUpperCase(),
-        planName: subscriptionData.attributes.product_name,
-        planType: planType as any, // Cast to PlanType enum
-        price: Math.round(subscriptionData.attributes.sub_total * 100),
-        currency: subscriptionData.attributes.currency,
-        currentPeriodStart: new Date(subscriptionData.attributes.current_period_start),
-        currentPeriodEnd: new Date(subscriptionData.attributes.current_period_end),
-        cancelAtPeriodEnd: subscriptionData.attributes.cancel_at_period_end,
+        status: subscriptionStatus,
+        planName: attributes.product_name || "Unknown Plan",
+        planType: planType,
+        price: price,
+        currency: attributes.currency || "USD",
+        currentPeriodStart: new Date(attributes.current_period_start),
+        currentPeriodEnd: new Date(attributes.current_period_end),
+        cancelAtPeriodEnd: attributes.cancel_at_period_end || false,
       },
     })
 
@@ -232,9 +308,9 @@ async function handleSubscriptionEvent(subscriptionData: any) {
       data: {
         isPro: isPro && isActive,
         isEnterprise: isEnterprise && isActive,
-        planType: isActive ? (planType as any) : "FREE", // Reset to FREE if not active
-        subscriptionEndsAt: new Date(subscriptionData.attributes.current_period_end),
-        lemonSqueezyCustomerId: String(subscriptionData.attributes.customer_id), // 🔥 FIX: Convert to string
+        planType: isActive ? planType : "FREE", // Reset to FREE if not active
+        subscriptionEndsAt: new Date(attributes.current_period_end),
+        lemonSqueezyCustomerId: String(attributes.customer_id),
       },
     })
 
@@ -273,10 +349,13 @@ async function handleSubscriptionCancellation(subscriptionData: any) {
 
     console.log(`👤 Processing cancellation for user: ${userId}`)
 
+    // FIXED: Use improved status mapping
+    const subscriptionStatus = mapLemonSqueezyStatusToSubscriptionStatus(subscriptionData.attributes.status)
+
     await prisma.subscription.update({
       where: { lemonSqueezyId: subscriptionData.id },
       data: {
-        status: subscriptionData.attributes.status.toUpperCase(),
+        status: subscriptionStatus,
         cancelAtPeriodEnd: true,
       },
     })
@@ -284,7 +363,7 @@ async function handleSubscriptionCancellation(subscriptionData: any) {
     console.log("✅ Subscription marked as cancelled")
 
     // Only update user plan if subscription is immediately cancelled
-    if (subscriptionData.attributes.status === "cancelled") {
+    if (subscriptionStatus === "CANCELLED" || subscriptionStatus === "EXPIRED") {
       await prisma.user.update({
         where: { id: userId },
         data: { 
@@ -305,6 +384,7 @@ async function handleSubscriptionCancellation(subscriptionData: any) {
   }
 }
 
+// IMPROVED: Better field handling and validation
 async function handleOrderCreated(orderData: any) {
   try {
     console.log("🛍️ Processing order creation...")
@@ -330,16 +410,19 @@ async function handleOrderCreated(orderData: any) {
     if (purchaseType === "credit_pack" && userId) {
       console.log(`👤 Processing credit pack order for user: ${userId}`)
 
+      // FIXED: Better price handling
+      const price = Math.round((orderData.attributes.subtotal || orderData.attributes.total || 0) * 100)
+
       // Create purchase record
       const purchase = await prisma.purchase.create({
         data: {
           userId: userId,
           lemonSqueezyId: orderData.id,
           type: "CREDIT_PACK",
-          productName: orderData.attributes.first_order_item?.product_name,
-          creditsGranted: parseInt(creditsGranted),
-          price: Math.round(orderData.attributes.subtotal * 100),
-          currency: orderData.attributes.currency,
+          productName: orderData.attributes.first_order_item?.product_name || "Credit Pack",
+          creditsGranted: parseInt(creditsGranted) || 0,
+          price: price,
+          currency: orderData.attributes.currency || "USD",
           status: mapOrderStatusToPurchaseStatus(orderData.attributes.status),
           completedAt: orderData.attributes.status === "paid" ? new Date() : null,
         },
@@ -357,7 +440,7 @@ async function handleOrderCreated(orderData: any) {
           where: { id: userId },
           data: {
             credits: {
-              increment: parseInt(creditsGranted),
+              increment: parseInt(creditsGranted) || 0,
             },
           },
         })
@@ -385,15 +468,19 @@ async function handleOrderCreated(orderData: any) {
       console.log(`👤 Found user by email: ${user.id}`)
 
       // Determine if this is a subscription order
-      const productName = orderData.attributes.first_order_item?.product_name?.toLowerCase() || ""
+      const productName = orderData.attributes.first_order_item?.product_name || ""
+      const productNameLower = productName.toLowerCase()
       let planType: "PRO" | "ENTERPRISE" | null = null
       let purchaseTypeEnum: "SUBSCRIPTION" | "CREDIT_PACK" = "SUBSCRIPTION"
 
-      if (productName.includes("enterprise")) {
+      if (productNameLower.includes("enterprise")) {
         planType = "ENTERPRISE"
-      } else if (productName.includes("pro")) {
+      } else if (productNameLower.includes("pro")) {
         planType = "PRO"
       }
+
+      // FIXED: Better price handling
+      const price = Math.round((orderData.attributes.subtotal || orderData.attributes.total || 0) * 100)
 
       // Create purchase record for subscription
       const purchase = await prisma.purchase.create({
@@ -401,11 +488,11 @@ async function handleOrderCreated(orderData: any) {
           userId: user.id,
           lemonSqueezyId: orderData.id,
           type: purchaseTypeEnum,
-          productName: orderData.attributes.first_order_item?.product_name || "Unknown Product",
+          productName: productName || "Unknown Product",
           planType: planType,
           creditsGranted: 0, // Subscriptions don't grant credits directly
-          price: Math.round(orderData.attributes.subtotal * 100),
-          currency: orderData.attributes.currency,
+          price: price,
+          currency: orderData.attributes.currency || "USD",
           status: mapOrderStatusToPurchaseStatus(orderData.attributes.status),
           completedAt: orderData.attributes.status === "paid" ? new Date() : null,
         },
@@ -417,13 +504,41 @@ async function handleOrderCreated(orderData: any) {
         status: purchase.status,
       })
 
-      // 🔥 THIS WAS THE MISSING PART - Actually update the user's subscription status
+      // Process subscription extension if order is paid and plan type is determined
       if (orderData.attributes.status === "paid" && planType) {
-        console.log("💰 Order is paid, updating user subscription status...")
+        console.log("💰 Order is paid, processing subscription extension...")
         
-        // Calculate subscription end date (default to 30 days for one-time purchases)
-        const subscriptionEndsAt = new Date()
-        subscriptionEndsAt.setMonth(subscriptionEndsAt.getMonth() + 1) // Add 1 month
+        // Get current user data to check existing subscription
+        const currentUser = await prisma.user.findUnique({
+          where: { id: user.id }
+        })
+
+        if (!currentUser) {
+          console.error("❌ User not found during subscription update")
+          return
+        }
+
+        // Determine subscription duration
+        const subscriptionDuration = getSubscriptionDuration(productName, customData)
+        console.log(`📊 Subscription duration: ${subscriptionDuration} months`)
+        
+        // Calculate proper subscription end date (extends existing or starts new)
+        const subscriptionEndsAt = calculateSubscriptionEndDate(
+          currentUser.subscriptionEndsAt, 
+          subscriptionDuration
+        )
+
+        // Check if this is extending an existing subscription
+        const isExtension = currentUser.subscriptionEndsAt && currentUser.subscriptionEndsAt > new Date()
+        
+        console.log("🔄 Subscription extension details:", {
+          userId: user.id,
+          currentEndDate: currentUser.subscriptionEndsAt,
+          newEndDate: subscriptionEndsAt,
+          isExtension: isExtension,
+          planType: planType,
+          durationMonths: subscriptionDuration
+        })
         
         const userUpdate = await prisma.user.update({
           where: { id: user.id },
@@ -432,7 +547,7 @@ async function handleOrderCreated(orderData: any) {
             isEnterprise: planType === "ENTERPRISE",
             planType: planType,
             subscriptionEndsAt: subscriptionEndsAt,
-            lemonSqueezyCustomerId: String(orderData.attributes.customer_id), // 🔥 FIX: Convert to string
+            lemonSqueezyCustomerId: String(orderData.attributes.customer_id),
           },
         })
 
@@ -442,33 +557,70 @@ async function handleOrderCreated(orderData: any) {
           isEnterprise: userUpdate.isEnterprise,
           planType: userUpdate.planType,
           subscriptionEndsAt: userUpdate.subscriptionEndsAt,
+          wasExtended: isExtension
         })
 
-        // Also create a subscription record if it doesn't exist
+        // Create or update subscription record
         try {
-          const subscription = await prisma.subscription.create({
-            data: {
+          // First, try to find existing subscription for this user and plan type
+          const existingSubscription = await prisma.subscription.findFirst({
+            where: {
               userId: user.id,
-              lemonSqueezyId: orderData.id, // Using order ID as placeholder
-              status: "ACTIVE",
-              planName: orderData.attributes.first_order_item?.product_name || "Pro Plan",
               planType: planType,
-              price: Math.round(orderData.attributes.subtotal * 100),
-              currency: orderData.attributes.currency,
-              currentPeriodStart: new Date(),
-              currentPeriodEnd: subscriptionEndsAt,
-              cancelAtPeriodEnd: false,
-            },
+              status: "ACTIVE"
+            }
           })
 
-          console.log("✅ Subscription record created:", {
+          let subscription
+          if (existingSubscription) {
+            // Update existing subscription
+            subscription = await prisma.subscription.update({
+              where: { id: existingSubscription.id },
+              data: {
+                status: "ACTIVE",
+                planName: productName,
+                price: price,
+                currency: orderData.attributes.currency || "USD",
+                currentPeriodEnd: subscriptionEndsAt,
+                cancelAtPeriodEnd: false,
+              },
+            })
+            console.log("🔄 Updated existing subscription record")
+          } else {
+            // Create new subscription
+            subscription = await prisma.subscription.create({
+              data: {
+                userId: user.id,
+                lemonSqueezyId: `order_${orderData.id}`, // Prefix to avoid conflicts
+                status: "ACTIVE",
+                planName: productName,
+                planType: planType,
+                price: price,
+                currency: orderData.attributes.currency || "USD",
+                currentPeriodStart: new Date(),
+                currentPeriodEnd: subscriptionEndsAt,
+                cancelAtPeriodEnd: false,
+              },
+            })
+            console.log("🆕 Created new subscription record")
+          }
+
+          console.log("✅ Subscription record updated:", {
             id: subscription.id,
             planType: subscription.planType,
             status: subscription.status,
+            endDate: subscription.currentPeriodEnd
           })
         } catch (subscriptionError) {
-          console.log("ℹ️ Subscription record already exists or couldn't be created:", subscriptionError)
+          console.error("⚠️ Subscription record error:", subscriptionError)
+          // Don't fail the entire webhook if subscription record fails
+          console.log("ℹ️ Continuing despite subscription record error...")
         }
+
+        // Log the successful extension for analytics/debugging
+        console.log(`🎉 ${isExtension ? 'Extended' : 'Created'} ${planType} subscription for user ${user.id}`)
+        console.log(`📅 Subscription now valid until: ${subscriptionEndsAt.toISOString()}`)
+        
       } else {
         console.log("ℹ️ Order not paid or no plan type determined, user status unchanged")
       }
