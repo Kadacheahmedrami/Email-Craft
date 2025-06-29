@@ -325,7 +325,7 @@ async function handleOrderCreated(tx: any, orderData: any) {
     return { skipped: true }
   }
 
-  const price = Math.round((attributes.subtotal || attributes.total || 0) * 100)
+  const price = Math.round((attributes.subtotal || attributes.total || 0) )
   const isPaid = attributes.status === "paid"
   
   // Handle credit pack orders
