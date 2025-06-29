@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
-import { useUserCredits } from "@/contexts/user-credits-context"
+import { useUserCredits, getPlanDisplayName, getDailyCreditLimit } from "@/contexts/user-credits-context"
 import {
   Dialog,
   DialogContent,
@@ -95,6 +95,32 @@ export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
     }).format(dollarAmount)
   }
 
+  const getPlanBadgeVariant = (planType: "FREE" | "PRO" | "ENTERPRISE") => {
+    switch (planType) {
+      case "FREE":
+        return "secondary"
+      case "PRO":
+        return "default"
+      case "ENTERPRISE":
+        return "destructive"
+      default:
+        return "secondary"
+    }
+  }
+
+  const getPlanBadgeClass = (planType: "FREE" | "PRO" | "ENTERPRISE") => {
+    switch (planType) {
+      case "FREE":
+        return "bg-gray-500/10 text-gray-600 border-gray-500/20"
+      case "PRO":
+        return "bg-blue-500/10 text-blue-600 border-blue-500/20"
+      case "ENTERPRISE":
+        return "bg-purple-500/10 text-purple-600 border-purple-500/20"
+      default:
+        return "bg-gray-500/10 text-gray-600 border-gray-500/20"
+    }
+  }
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -131,6 +157,9 @@ export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
   }
 
   if (!userCredits) return null
+
+  const dailyCreditLimit = getDailyCreditLimit(userCredits.planType)
+  const planDisplayName = getPlanDisplayName(userCredits.planType)
 
   return (
     <motion.div
@@ -177,17 +206,38 @@ export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Current Plan</p>
-                <p className="text-sm mt-1 font-medium">{userCredits.isPro ? "Pro Plan" : "Free Plan"}</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <Badge className={getPlanBadgeClass(userCredits.planType)}>
+                    {userCredits.planType === "ENTERPRISE" && <Crown className="h-3 w-3 mr-1" />}
+                    {userCredits.planType === "PRO" && <Crown className="h-3 w-3 mr-1" />}
+                    {planDisplayName}
+                  </Badge>
+                </div>
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Daily Credits</p>
-                <p className="text-sm mt-1">{userCredits.isPro ? "10 credits" : "3 credits"}</p>
+                <p className="text-sm mt-1">{dailyCreditLimit} credits</p>
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Available Credits</p>
                 <p className="text-sm mt-1 font-medium">{userCredits.credits}</p>
               </div>
             </div>
+
+            {/* Subscription End Date for non-free plans */}
+            {userCredits.planType !== "FREE" && userCredits.subscriptionEndsAt && (
+              <div className="p-4 bg-muted/50 rounded-lg">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium">Plan Access</p>
+                    <p className="text-sm text-muted-foreground">
+                      Your {planDisplayName} access ends on {formatDate(userCredits.subscriptionEndsAt)}
+                    </p>
+                  </div>
+                  <Calendar className="h-5 w-5 text-muted-foreground" />
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </motion.div>
@@ -268,7 +318,7 @@ export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
       )}
 
       {/* No Subscription Message */}
-      {!userCredits.activeSubscription && (
+      {!userCredits.activeSubscription && userCredits.planType === "FREE" && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -285,7 +335,7 @@ export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
             <CardContent className="text-center py-8">
               <Crown className="h-12 w-12 mx-auto mb-4 text-muted-foreground opacity-50" />
               <p className="text-muted-foreground mb-4">
-                You don't have an active subscription. Upgrade to Pro for more features and daily credits.
+                You don't have an active subscription. Upgrade to Pro or Enterprise for more features and daily credits.
               </p>
               <Button asChild>
                 <a href="/profile/plans">View Plans</a>
@@ -347,7 +397,7 @@ export function AccountSettingsClient({ session }: AccountSettingsClientProps) {
                                   • Your subscription will end on{" "}
                                   {formatDate(userCredits.activeSubscription.currentPeriodEnd)}
                                 </li>
-                                <li>• You'll keep Pro features until then</li>
+                                <li>• You'll keep {planDisplayName} features until then</li>
                                 <li>• After that, you'll return to the Free plan (3 daily credits)</li>
                                 <li>• You can resubscribe anytime</li>
                               </ul>
