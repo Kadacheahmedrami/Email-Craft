@@ -14,12 +14,6 @@ interface LemonSqueezyWebhookEvent {
   }
 }
 
-interface ProrationResult {
-  creditAmount: number
-  newEndDate: Date
-  description: string
-}
-
 // Webhook idempotency store (in production, use Redis)
 const processedWebhooks = new Set<string>()
 
@@ -106,7 +100,7 @@ function verifyWebhookSignature(body: string, signature: string): boolean {
   )
 }
 
-// Enhanced subscription handling with proration
+// Simplified subscription handling - no proration, just immediate upgrades and scheduled downgrades
 async function handleSubscriptionEvent(tx: any, subscriptionData: any) {
   const attributes = subscriptionData.attributes
   const customData = attributes.custom || {}
@@ -139,18 +133,12 @@ async function handleSubscriptionEvent(tx: any, subscriptionData: any) {
   const subscriptionStatus = mapLemonSqueezyStatus(attributes.status)
   const isActive = subscriptionStatus === "ACTIVE"
 
-  // Handle plan changes with proration
-  let prorationResult: ProrationResult | null = null
-  if (isActive && currentUser.subscriptions.length > 0) {
-    const currentSub = currentUser.subscriptions[0]
-    if (currentSub.planType !== newPlanType) {
-      prorationResult = calculateProration(
-        currentSub,
-        newPlanType,
-        Math.round(attributes.subtotal * 100)
-      )
-    }
-  }
+  // Check if this is a plan change
+  const currentActiveSub = currentUser.subscriptions[0]
+  const isUpgrade = currentActiveSub && isActive && isPlanUpgrade(currentActiveSub.planType, newPlanType)
+  const isDowngrade = currentActiveSub && isActive && isPlanDowngrade(currentActiveSub.planType, newPlanType)
+
+  console.log(`📊 Plan change detected: ${currentActiveSub?.planType || 'NONE'} → ${newPlanType} (Upgrade: ${isUpgrade}, Downgrade: ${isDowngrade})`)
 
   // Upsert subscription
   const subscription = await tx.subscription.upsert({
@@ -160,7 +148,7 @@ async function handleSubscriptionEvent(tx: any, subscriptionData: any) {
       planType: newPlanType,
       price: Math.round(attributes.subtotal * 100),
       currentPeriodStart: new Date(attributes.current_period_start),
-      currentPeriodEnd: prorationResult?.newEndDate || new Date(attributes.current_period_end),
+      currentPeriodEnd: new Date(attributes.current_period_end),
       cancelAtPeriodEnd: attributes.cancel_at_period_end || false,
     },
     create: {
@@ -172,45 +160,114 @@ async function handleSubscriptionEvent(tx: any, subscriptionData: any) {
       price: Math.round(attributes.subtotal * 100),
       currency: attributes.currency || "USD",
       currentPeriodStart: new Date(attributes.current_period_start),
-      currentPeriodEnd: prorationResult?.newEndDate || new Date(attributes.current_period_end),
+      currentPeriodEnd: new Date(attributes.current_period_end),
       cancelAtPeriodEnd: false,
     },
   })
 
-  // Cancel overlapping subscriptions
   if (isActive) {
-    await tx.subscription.updateMany({
+    if (isUpgrade) {
+      // 🚀 UPGRADE: Immediate access + cancel old subscription
+      console.log("🚀 Processing upgrade - immediate access granted")
+      
+      // Cancel all other active subscriptions immediately
+      await tx.subscription.updateMany({
+        where: {
+          userId,
+          status: "ACTIVE",
+          id: { not: subscription.id }
+        },
+        data: { 
+          status: "CANCELLED",
+          cancelAtPeriodEnd: true
+        }
+      })
+
+      // Grant immediate access to new plan
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          planType: newPlanType,
+          isPro: newPlanType === "PRO",
+          isEnterprise: newPlanType === "ENTERPRISE",
+          subscriptionEndsAt: subscription.currentPeriodEnd,
+          lemonSqueezyCustomerId: String(attributes.customer_id),
+        }
+      })
+
+    } else if (isDowngrade) {
+      // ⏳ DOWNGRADE: Keep current plan, schedule downgrade for end of period
+      console.log("⏳ Processing downgrade - keeping current plan until period ends")
+      
+      // Keep user on current plan until their paid period expires
+      // The new subscription exists but user keeps current benefits
+      // DON'T update user plan type yet - keep existing one
+      
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          // Keep current planType, isPro, isEnterprise unchanged
+          subscriptionEndsAt: currentActiveSub.currentPeriodEnd, // Keep current end date
+          lemonSqueezyCustomerId: String(attributes.customer_id),
+        }
+      })
+
+      // Mark the old subscription to end at its natural period
+      // The new (downgraded) subscription will become active then
+      
+    } else {
+      // New subscription or same plan renewal
+      console.log("🔄 Processing new subscription or renewal")
+      
+      // Cancel overlapping subscriptions
+      await tx.subscription.updateMany({
+        where: {
+          userId,
+          status: "ACTIVE",
+          id: { not: subscription.id }
+        },
+        data: { status: "CANCELLED" }
+      })
+
+      // Update user with new plan
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          planType: newPlanType,
+          isPro: newPlanType === "PRO",
+          isEnterprise: newPlanType === "ENTERPRISE",
+          subscriptionEndsAt: subscription.currentPeriodEnd,
+          lemonSqueezyCustomerId: String(attributes.customer_id),
+        }
+      })
+    }
+  } else {
+    // Inactive subscription - downgrade user if no other active subs
+    const otherActiveSubs = await tx.subscription.count({
       where: {
         userId,
         status: "ACTIVE",
         id: { not: subscription.id }
-      },
-      data: { status: "CANCELLED" }
+      }
     })
+
+    if (otherActiveSubs === 0) {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          planType: "FREE",
+          isPro: false,
+          isEnterprise: false,
+        }
+      })
+    }
   }
 
-  // Update user with proper state management
-  const userUpdate: any = {
-    planType: isActive ? newPlanType : "FREE",
-    subscriptionEndsAt: subscription.currentPeriodEnd,
-    lemonSqueezyCustomerId: String(attributes.customer_id),
+  return { 
+    subscription: subscription.id, 
+    action: isUpgrade ? "upgrade" : isDowngrade ? "downgrade_scheduled" : "normal",
+    planChange: `${currentActiveSub?.planType || 'NONE'} → ${newPlanType}`
   }
-
-  // Set plan flags atomically
-  if (isActive) {
-    userUpdate.isPro = newPlanType === "PRO"
-    userUpdate.isEnterprise = newPlanType === "ENTERPRISE"
-  } else {
-    userUpdate.isPro = false
-    userUpdate.isEnterprise = false
-  }
-
-  await tx.user.update({
-    where: { id: userId },
-    data: userUpdate
-  })
-
-  return { subscription: subscription.id, prorated: !!prorationResult }
 }
 
 async function handleSubscriptionCancellation(tx: any, subscriptionData: any) {
@@ -239,7 +296,7 @@ async function handleSubscriptionCancellation(tx: any, subscriptionData: any) {
       where: {
         userId,
         status: "ACTIVE",
-        lemonSqueezyId: { not: subscriptionData.id } // Fixed: use lemonSqueezyId instead of id
+        lemonSqueezyId: { not: subscriptionData.id }
       }
     })
 
@@ -295,7 +352,7 @@ async function handleOrderCreated(tx: any, orderData: any) {
         where: { id: userId },
         data: {
           credits: { increment: creditsGranted },
-          lastCreditRefill: new Date(), // Update lastCreditRefill timestamp
+          lastCreditRefill: new Date(),
         },
       })
     }
@@ -303,7 +360,7 @@ async function handleOrderCreated(tx: any, orderData: any) {
     return { purchase: purchase.id, creditsGranted: isPaid ? creditsGranted : 0 }
   }
 
-  // Handle subscription orders
+  // Handle subscription orders (one-time purchases)
   const productName = attributes.first_order_item?.product_name || ""
   const planType = determinePlanType(productName, customData)
   
@@ -319,7 +376,7 @@ async function handleOrderCreated(tx: any, orderData: any) {
       type: "SUBSCRIPTION",
       productName,
       planType,
-      creditsGranted: 0, // Required field for Purchase model
+      creditsGranted: 0,
       price,
       currency: attributes.currency || "USD",
       status: mapOrderStatus(attributes.status),
@@ -327,7 +384,7 @@ async function handleOrderCreated(tx: any, orderData: any) {
     },
   })
 
-  // Process subscription extension if paid
+  // Process subscription if paid
   if (isPaid) {
     const currentUser = await tx.user.findUnique({
       where: { id: userId },
@@ -361,17 +418,36 @@ async function handleOrderCreated(tx: any, orderData: any) {
       },
     })
 
-    // Cancel any existing active subscriptions
-    await tx.subscription.updateMany({
-      where: {
-        userId,
-        status: "ACTIVE",
-        lemonSqueezyId: { not: `order_${orderData.id}` }
-      },
-      data: { status: "CANCELLED" }
-    })
+    // Check if this is an upgrade or downgrade
+    const currentActiveSub = currentUser?.subscriptions[0]
+    const isUpgrade = currentActiveSub && isPlanUpgrade(currentActiveSub.planType, planType)
+    
+    if (isUpgrade) {
+      // 🚀 UPGRADE: Immediate access
+      console.log("🚀 Order-based upgrade - immediate access granted")
+      
+      // Cancel existing subscriptions
+      await tx.subscription.updateMany({
+        where: {
+          userId,
+          status: "ACTIVE",
+          lemonSqueezyId: { not: `order_${orderData.id}` }
+        },
+        data: { status: "CANCELLED" }
+      })
+    } else {
+      // Regular order or downgrade - let it process normally
+      await tx.subscription.updateMany({
+        where: {
+          userId,
+          status: "ACTIVE",
+          lemonSqueezyId: { not: `order_${orderData.id}` }
+        },
+        data: { status: "CANCELLED" }
+      })
+    }
 
-    // Update user plan
+    // Update user plan (immediate for upgrades, scheduled for downgrades handled elsewhere)
     await tx.user.update({
       where: { id: userId },
       data: {
@@ -444,34 +520,17 @@ function calculateSubscriptionEndDate(currentEndDate: Date | null, monthsToAdd: 
   return baseDate
 }
 
-// Proration calculation for plan changes
-function calculateProration(
-  currentSub: any, 
-  newPlanType: "PRO" | "ENTERPRISE", 
-  newPrice: number
-): ProrationResult {
-  const now = new Date()
-  const periodEnd = new Date(currentSub.currentPeriodEnd)
-  const daysRemaining = Math.max(0, Math.ceil((periodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
-  
-  // Calculate unused value from current subscription
-  const currentMonthlyValue = currentSub.price / 100
-  const daysInCurrentPeriod = 30 // Simplified - could calculate actual days
-  const unusedValue = (currentMonthlyValue / daysInCurrentPeriod) * daysRemaining
-  
-  // Calculate new subscription value
-  const newMonthlyValue = newPrice / 100
-  const creditsInDays = Math.floor((unusedValue / newMonthlyValue) * daysInCurrentPeriod)
-  
-  // Calculate new end date
-  const newEndDate = new Date(now)
-  newEndDate.setDate(newEndDate.getDate() + creditsInDays)
-  
-  return {
-    creditAmount: Math.round(unusedValue * 100), // in cents
-    newEndDate,
-    description: `Prorated ${daysRemaining} days from ${currentSub.planType} to ${newPlanType}`
-  }
+// Plan comparison helpers
+function isPlanUpgrade(currentPlan: string, newPlan: string): boolean {
+  const planHierarchy = { "FREE": 0, "PRO": 1, "ENTERPRISE": 2 }
+  return (planHierarchy[newPlan as keyof typeof planHierarchy] || 0) > 
+         (planHierarchy[currentPlan as keyof typeof planHierarchy] || 0)
+}
+
+function isPlanDowngrade(currentPlan: string, newPlan: string): boolean {
+  const planHierarchy = { "FREE": 0, "PRO": 1, "ENTERPRISE": 2 }
+  return (planHierarchy[newPlan as keyof typeof planHierarchy] || 0) < 
+         (planHierarchy[currentPlan as keyof typeof planHierarchy] || 0)
 }
 
 async function findUserByEmail(tx: any, email: string): Promise<string | null> {
