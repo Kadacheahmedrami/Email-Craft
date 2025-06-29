@@ -1,5 +1,6 @@
 // =======================
 // Enhanced /api/user/credits - Get user credits and subscription info with optional deduction
+// Supports FREE, PRO, and ENTERPRISE plans
 // =======================
 import { type NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
@@ -19,6 +20,8 @@ export async function GET(req: NextRequest) {
       select: {
         credits: true,
         isPro: true,
+        isEnterprise: true,
+        planType: true,
         lastCreditRefill: true,
         subscriptionEndsAt: true,
         subscriptions: {
@@ -40,7 +43,14 @@ export async function GET(req: NextRequest) {
       (now.getTime() - lastRefill.getTime()) >= 24 * 60 * 60 * 1000
 
     if (shouldRefill) {
-      const dailyCredits = user.isPro ? 10 : 3
+      // Determine daily credits based on plan type
+      let dailyCredits = 3 // Default for FREE
+      
+      if (user.isEnterprise || user.planType === "ENTERPRISE") {
+        dailyCredits = 50 // Enterprise gets 50 daily credits
+      } else if (user.isPro || user.planType === "PRO") {
+        dailyCredits = 10 // Pro gets 10 daily credits
+      }
       
       // SET credits to daily amount (don't accumulate)
       await prisma.user.update({
@@ -59,6 +69,8 @@ export async function GET(req: NextRequest) {
       data: {
         credits: user.credits,
         isPro: user.isPro,
+        isEnterprise: user.isEnterprise,
+        planType: user.planType,
         subscriptionEndsAt: user.subscriptionEndsAt,
         activeSubscription: user.subscriptions[0] || null,
       },
@@ -91,6 +103,8 @@ export async function POST(req: NextRequest) {
       select: {
         credits: true,
         isPro: true,
+        isEnterprise: true,
+        planType: true,
         lastCreditRefill: true,
         subscriptionEndsAt: true,
       },
@@ -107,6 +121,8 @@ export async function POST(req: NextRequest) {
         data: {
           credits: user.credits,
           isPro: user.isPro,
+          isEnterprise: user.isEnterprise,
+          planType: user.planType,
           required: amount
         }
       }, { status: 400 })
@@ -121,6 +137,8 @@ export async function POST(req: NextRequest) {
       select: {
         credits: true,
         isPro: true,
+        isEnterprise: true,
+        planType: true,
         subscriptionEndsAt: true,
         subscriptions: {
           where: { status: "ACTIVE" },
@@ -135,6 +153,8 @@ export async function POST(req: NextRequest) {
       data: {
         credits: updatedUser.credits,
         isPro: updatedUser.isPro,
+        isEnterprise: updatedUser.isEnterprise,
+        planType: updatedUser.planType,
         subscriptionEndsAt: updatedUser.subscriptionEndsAt,
         activeSubscription: updatedUser.subscriptions[0] || null,
         deducted: amount,
