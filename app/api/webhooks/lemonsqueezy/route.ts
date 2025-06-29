@@ -421,6 +421,9 @@ async function handleOrderCreated(tx: any, orderData: any) {
     // Check if this is an upgrade or downgrade
     const currentActiveSub = currentUser?.subscriptions[0]
     const isUpgrade = currentActiveSub && isPlanUpgrade(currentActiveSub.planType, planType)
+    const isDowngrade = currentActiveSub && isPlanDowngrade(currentActiveSub.planType, planType)
+    
+    console.log(`📊 Order plan change: ${currentActiveSub?.planType || 'NONE'} → ${planType} (Upgrade: ${isUpgrade}, Downgrade: ${isDowngrade})`)
     
     if (isUpgrade) {
       // 🚀 UPGRADE: Immediate access
@@ -458,6 +461,14 @@ async function handleOrderCreated(tx: any, orderData: any) {
         lemonSqueezyCustomerId: String(attributes.customer_id),
       },
     })
+
+    // Return the action type and plan change info
+    return { 
+      purchase: purchase.id, 
+      planType,
+      action: isUpgrade ? "upgrade" : isDowngrade ? "downgrade" : "normal",
+      planChange: `${currentActiveSub?.planType || 'NONE'} → ${planType}`
+    }
   }
 
   return { purchase: purchase.id, planType }
