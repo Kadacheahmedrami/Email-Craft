@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { useUserCredits } from "@/contexts/user-credits-context"
+import { useUserCredits, getDailyCreditLimit, getPlanDisplayName } from "@/contexts/user-credits-context"
 import Link from "next/link"
 import {
   Zap,
@@ -20,12 +20,16 @@ import {
   DollarSign,
   AlertTriangle,
   RefreshCw,
+  Building,
 } from "lucide-react"
 
 export default function ProfilePage() {
   const { userCredits, loading, error, refetch } = useUserCredits()
 
-  const getDailyCredits = () => (userCredits?.isPro ? 10 : 3)
+  const getDailyCredits = () => {
+    if (!userCredits) return 3
+    return getDailyCreditLimit(userCredits.planType)
+  }
 
   const getCreditsProgress = () => {
     if (!userCredits) return 0
@@ -59,6 +63,30 @@ export default function ProfilePage() {
     const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
 
     return `${hours}h ${minutes}m`
+  }
+
+  const getPlanIcon = () => {
+    if (!userCredits) return Crown
+    switch (userCredits.planType) {
+      case "ENTERPRISE":
+        return Building
+      case "PRO":
+        return Crown
+      default:
+        return Crown
+    }
+  }
+
+  const getPlanColor = () => {
+    if (!userCredits) return "bg-gray-500/10 text-gray-600 border-gray-500/20"
+    switch (userCredits.planType) {
+      case "ENTERPRISE":
+        return "bg-purple-500/10 text-purple-600 border-purple-500/20"
+      case "PRO":
+        return "bg-blue-500/10 text-blue-600 border-blue-500/20"
+      default:
+        return "bg-gray-500/10 text-gray-600 border-gray-500/20"
+    }
   }
 
   const containerVariants = {
@@ -126,6 +154,8 @@ export default function ProfilePage() {
 
   if (!userCredits) return null
 
+  const PlanIcon = getPlanIcon()
+
   return (
     <motion.div className="space-y-8" variants={containerVariants} initial="hidden" animate="visible">
       {/* Welcome Section */}
@@ -168,11 +198,11 @@ export default function ProfilePage() {
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Current Plan</CardTitle>
             <div className="w-8 h-8 bg-gradient-to-br from-primary to-primary/80 rounded-lg flex items-center justify-center">
-              <Crown className="h-4 w-4 text-primary-foreground" />
+              <PlanIcon className="h-4 w-4 text-primary-foreground" />
             </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{userCredits.isPro ? "Pro" : "Free"}</div>
+            <div className="text-2xl font-bold">{getPlanDisplayName(userCredits.planType)}</div>
             <p className="text-xs text-muted-foreground">
               {userCredits.activeSubscription
                 ? formatCurrency(userCredits.activeSubscription.price, userCredits.activeSubscription.currency) +
@@ -181,13 +211,9 @@ export default function ProfilePage() {
             </p>
             <Badge
               variant="secondary"
-              className={`mt-2 ${
-                userCredits.isPro
-                  ? "bg-blue-500/10 text-blue-600 border-blue-500/20"
-                  : "bg-gray-500/10 text-gray-600 border-gray-500/20"
-              }`}
+              className={`mt-2 ${getPlanColor()}`}
             >
-              {userCredits.isPro ? "Active" : "Free"}
+              {userCredits.activeSubscription?.status || "Active"}
             </Badge>
           </CardContent>
         </Card>
@@ -240,14 +266,22 @@ export default function ProfilePage() {
           <Alert className="border-yellow-500/30 bg-yellow-500/10 backdrop-blur">
             <AlertTriangle className="h-4 w-4 text-yellow-500" />
             <AlertDescription className="flex items-center justify-between">
-              <span>You're running low on credits! Consider upgrading to Pro for more daily credits.</span>
-              <Button
-                size="sm"
-                className="ml-4 bg-gradient-to-r from-primary to-blue-600 hover:from-primary/90 hover:to-blue-600/90"
-                asChild
-              >
-                <Link href="/profile/plans">Upgrade Now</Link>
-              </Button>
+              <span>
+                You're running low on credits! 
+                {userCredits.planType === "FREE" 
+                  ? " Consider upgrading to Pro or Enterprise for more daily credits."
+                  : " Your daily credits will refresh soon."
+                }
+              </span>
+              {userCredits.planType === "FREE" && (
+                <Button
+                  size="sm"
+                  className="ml-4 bg-gradient-to-r from-primary to-blue-600 hover:from-primary/90 hover:to-blue-600/90"
+                  asChild
+                >
+                  <Link href="/profile/plans">Upgrade Now</Link>
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         </motion.div>
@@ -291,12 +325,14 @@ export default function ProfilePage() {
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-blue-500/10 rounded-lg flex items-center justify-center group-hover:bg-blue-500/20 transition-colors">
-                      <Crown className="h-5 w-5 text-blue-500" />
+                      <PlanIcon className="h-5 w-5 text-blue-500" />
                     </div>
                     <div>
-                      <p className="font-medium">{userCredits.isPro ? "Manage Plan" : "Upgrade Plan"}</p>
+                      <p className="font-medium">
+                        {userCredits.planType !== "FREE" ? "Manage Plan" : "Upgrade Plan"}
+                      </p>
                       <p className="text-sm text-muted-foreground">
-                        {userCredits.isPro ? "View subscription" : "View all plans"}
+                        {userCredits.planType !== "FREE" ? "View subscription" : "View all plans"}
                       </p>
                     </div>
                   </div>
@@ -350,7 +386,7 @@ export default function ProfilePage() {
               {userCredits.activeSubscription && (
                 <div className="flex items-center gap-4 p-3 bg-muted/50 rounded-lg">
                   <div className="w-8 h-8 bg-purple-500/10 rounded-full flex items-center justify-center">
-                    <Crown className="h-4 w-4 text-purple-500" />
+                    <PlanIcon className="h-4 w-4 text-purple-500" />
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-medium">
@@ -373,7 +409,7 @@ export default function ProfilePage() {
                 <div className="flex-1">
                   <p className="text-sm font-medium">Account active</p>
                   <p className="text-xs text-muted-foreground">
-                    {userCredits.isPro ? "Pro features enabled" : "Free plan active"}
+                    {getPlanDisplayName(userCredits.planType)} • {getDailyCredits()} daily credits
                   </p>
                 </div>
               </div>
