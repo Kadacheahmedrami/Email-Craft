@@ -546,7 +546,7 @@ function isPlanDowngrade(currentPlan: string, newPlan: string): boolean {
 
 async function findUserByEmail(tx: any, email: string): Promise<string | null> {
   if (!email) return null
-  
+    
   const user = await tx.user.findUnique({
     where: { email },
     select: { id: true }
