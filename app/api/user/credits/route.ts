@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       let dailyCredits = 3 // Default for FREE
       
       if (user.isEnterprise || user.planType === "ENTERPRISE") {
-        dailyCredits = 50 // Enterprise gets 50 daily credits
+        dailyCredits = 100 // Enterprise gets 50 daily credits
       } else if (user.isPro || user.planType === "PRO") {
         dailyCredits = 10 // Pro gets 10 daily credits
       }
