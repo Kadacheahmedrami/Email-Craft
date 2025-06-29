@@ -1,6 +1,7 @@
 // =======================
 // Enhanced /api/user/credits - Get user credits and subscription info with optional deduction
-// Supports FREE, PRO, and ENTERPRISE plans with simplified upgrade/downgrade logic
+// Supports FREE, PRO, and ENTERPRISE plans with automatic plan transitions
+// Handles upgrades (immediate) and downgrades (scheduled) automatically
 // =======================
 import { type NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
@@ -27,7 +28,6 @@ export async function GET(req: NextRequest) {
         subscriptions: {
           where: { status: "ACTIVE" },
           orderBy: { createdAt: "desc" },
-          take: 1,
         },
       },
     })
@@ -36,17 +36,44 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
 
-    // Get the effective plan type (handles downgrades that haven't taken effect yet)
-    const effectivePlan = await getEffectivePlanType(session.user.id, user)
+    // Process any pending plan transitions and get the effective plan
+    const { effectivePlan, planUpdated } = await processUserPlanTransitions(session.user.id, user)
+
+    // Refresh user data if plan was updated
+    let currentUser = user
+    if (planUpdated) {
+      const refreshedUser = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          credits: true,
+          isPro: true,
+          isEnterprise: true,
+          planType: true,
+          lastCreditRefill: true,
+          subscriptionEndsAt: true,
+          subscriptions: {
+            where: { status: "ACTIVE" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
+      })
+      
+      if (!refreshedUser) {
+        return NextResponse.json({ error: "User not found after update" }, { status: 404 })
+      }
+      
+      currentUser = refreshedUser
+    }
 
     // Check if we need to refill daily credits
     const now = new Date()
-    const lastRefill = user.lastCreditRefill
+    const lastRefill = currentUser.lastCreditRefill
     const shouldRefill = !lastRefill || 
       (now.getTime() - lastRefill.getTime()) >= 24 * 60 * 60 * 1000
 
     if (shouldRefill) {
-      // Determine daily credits based on EFFECTIVE plan type (not just stored plan)
+      // Determine daily credits based on EFFECTIVE plan type
       let dailyCredits = 3 // Default for FREE
       
       if (effectivePlan === "ENTERPRISE") {
@@ -66,20 +93,19 @@ export async function GET(req: NextRequest) {
         },
       })
 
-      user.credits = dailyCredits
+      currentUser.credits = dailyCredits
     }
 
     return NextResponse.json({
       success: true,
       data: {
-        credits: user.credits,
+        credits: currentUser.credits,
         isPro: effectivePlan === "PRO",
         isEnterprise: effectivePlan === "ENTERPRISE",
         planType: effectivePlan,
-        actualPlanType: user.planType, // Show stored plan type for debugging
-        subscriptionEndsAt: user.subscriptionEndsAt,
-        activeSubscription: user.subscriptions[0] || null,
-        pendingPlanChange: effectivePlan !== user.planType, // Indicate if there's a pending change
+        subscriptionEndsAt: currentUser.subscriptionEndsAt,
+        activeSubscription: currentUser.subscriptions?.[0] || null,
+        planTransitioned: planUpdated, // Let frontend know if plan changed
       },
     })
   } catch (error) {
@@ -125,15 +151,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
 
-    // Get the effective plan type for accurate feature access
-    const effectivePlan = await getEffectivePlanType(session.user.id, user)
+    // Process any pending plan transitions and get the effective plan
+    const { effectivePlan, planUpdated } = await processUserPlanTransitions(session.user.id, user)
+
+    // Refresh user data if plan was updated
+    let currentUser = user
+    if (planUpdated) {
+      const refreshedUser = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          credits: true,
+          isPro: true,
+          isEnterprise: true,
+          planType: true,
+          lastCreditRefill: true,
+          subscriptionEndsAt: true,
+          subscriptions: {
+            where: { status: "ACTIVE" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
+      })
+      
+      if (!refreshedUser) {
+        return NextResponse.json({ error: "User not found after update" }, { status: 404 })
+      }
+      
+      currentUser = refreshedUser
+    }
 
     // Check if user has enough credits
-    if (user.credits < amount) {
+    if (currentUser.credits < amount) {
       return NextResponse.json({ 
         error: "Insufficient credits",
         data: {
-          credits: user.credits,
+          credits: currentUser.credits,
           isPro: effectivePlan === "PRO",
           isEnterprise: effectivePlan === "ENTERPRISE",
           planType: effectivePlan,
@@ -146,7 +199,7 @@ export async function POST(req: NextRequest) {
     const updatedUser = await prisma.user.update({
       where: { id: session.user.id },
       data: {
-        credits: user.credits - amount,
+        credits: currentUser.credits - amount,
       },
       select: {
         credits: true,
@@ -169,11 +222,10 @@ export async function POST(req: NextRequest) {
         isPro: effectivePlan === "PRO",
         isEnterprise: effectivePlan === "ENTERPRISE",
         planType: effectivePlan,
-        actualPlanType: updatedUser.planType, // Show stored plan type for debugging
         subscriptionEndsAt: updatedUser.subscriptionEndsAt,
         activeSubscription: updatedUser.subscriptions[0] || null,
         deducted: amount,
-        pendingPlanChange: effectivePlan !== updatedUser.planType,
+        planTransitioned: planUpdated,
       },
     })
   } catch (error) {
@@ -183,15 +235,20 @@ export async function POST(req: NextRequest) {
 }
 
 /**
- * Get the effective plan type for a user, considering:
- * 1. Upgrades: Immediate access (use current stored plan)
- * 2. Downgrades: Keep current plan until subscription expires, then use new plan
- * 3. Multiple subscriptions: Handle overlapping subscriptions properly
+ * Process any pending plan transitions for a user and return the effective plan
+ * This handles:
+ * 1. Scheduled downgrades that should now take effect
+ * 2. Expired subscriptions that should downgrade user to FREE
+ * 3. Multiple overlapping subscriptions
  */
-async function getEffectivePlanType(userId: string, user: any): Promise<"FREE" | "PRO" | "ENTERPRISE"> {
+async function processUserPlanTransitions(userId: string, user: any): Promise<{
+  effectivePlan: "FREE" | "PRO" | "ENTERPRISE",
+  planUpdated: boolean
+}> {
   const now = new Date()
+  let planUpdated = false
   
-  // Get all active subscriptions ordered by end date
+  // Get all active subscriptions ordered by importance
   const activeSubscriptions = await prisma.subscription.findMany({
     where: {
       userId,
@@ -203,45 +260,149 @@ async function getEffectivePlanType(userId: string, user: any): Promise<"FREE" |
     ]
   })
 
-  if (activeSubscriptions.length === 0) {
-    // No active subscriptions - user should be FREE
-    return "FREE"
-  }
-
-  // Check if user has subscriptions that haven't expired yet
-  const nonExpiredSubs = activeSubscriptions.filter(sub => 
-    new Date(sub.currentPeriodEnd) > now
-  )
-
-  if (nonExpiredSubs.length === 0) {
-    // All subscriptions have expired - user should be FREE
-    return "FREE"
-  }
-
-  // Find the highest plan level that's currently valid
-  let effectivePlan: "FREE" | "PRO" | "ENTERPRISE" = "FREE"
+  // Determine what the user's plan should be based on active subscriptions
+  const targetPlan = await determineTargetPlan(activeSubscriptions, now)
   
-  for (const sub of nonExpiredSubs) {
-    if (sub.planType === "ENTERPRISE") {
-      effectivePlan = "ENTERPRISE"
-      break // Enterprise is highest, no need to check further
-    } else if (sub.planType === "PRO" && effectivePlan === "FREE") {
-      effectivePlan = "PRO"
+  console.log(`🔍 Plan check for user ${userId}: Current=${user.planType}, Target=${targetPlan}, SubsEndsAt=${user.subscriptionEndsAt}`)
+
+  // Check if we need to transition the user's plan
+  if (user.planType !== targetPlan) {
+    const shouldTransition = await shouldTransitionUserPlan(user, targetPlan, activeSubscriptions, now)
+    
+    if (shouldTransition) {
+      console.log(`🔄 Transitioning user ${userId}: ${user.planType} → ${targetPlan}`)
+      
+      // Update user's plan
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          planType: targetPlan,
+          isPro: targetPlan === "PRO",
+          isEnterprise: targetPlan === "ENTERPRISE",
+          subscriptionEndsAt: getNextSubscriptionEndDate(activeSubscriptions, now),
+        },
+      })
+      
+      planUpdated = true
+      
+      // Clean up any expired subscriptions
+      await cleanupExpiredSubscriptions(userId, now)
     }
   }
 
-  // For downgrades: if user's stored plan is higher than subscription plan,
-  // keep the stored plan until subscription expires
-  const planHierarchy = { "FREE": 0, "PRO": 1, "ENTERPRISE": 2 }
-  const storedPlanLevel = planHierarchy[user.planType as keyof typeof planHierarchy] || 0
-  const subscriptionPlanLevel = planHierarchy[effectivePlan as keyof typeof planHierarchy] || 0
-  
-  // If stored plan is higher and subscription hasn't expired, keep stored plan
-  if (storedPlanLevel > subscriptionPlanLevel && user.subscriptionEndsAt && new Date(user.subscriptionEndsAt) > now) {
-    console.log(`⏳ Downgrade pending: User keeping ${user.planType} until ${user.subscriptionEndsAt}, then ${effectivePlan}`)
-    return user.planType as "FREE" | "PRO" | "ENTERPRISE"
+  return {
+    effectivePlan: planUpdated ? targetPlan : user.planType,
+    planUpdated
+  }
+}
+
+/**
+ * Determine what plan the user should have based on their active subscriptions
+ */
+async function determineTargetPlan(
+  activeSubscriptions: any[], 
+  now: Date
+): Promise<"FREE" | "PRO" | "ENTERPRISE"> {
+  // Filter out expired subscriptions
+  const validSubscriptions = activeSubscriptions.filter(sub => 
+    new Date(sub.currentPeriodEnd) > now
+  )
+
+  if (validSubscriptions.length === 0) {
+    return "FREE"
   }
 
-  console.log(`📊 Effective plan for user ${userId}: ${effectivePlan} (stored: ${user.planType})`)
-  return effectivePlan
+  // Find the highest plan level among valid subscriptions
+  const planHierarchy = { "FREE": 0, "PRO": 1, "ENTERPRISE": 2 }
+  let highestPlan: "FREE" | "PRO" | "ENTERPRISE" = "FREE"
+  
+  for (const sub of validSubscriptions) {
+    const subPlanLevel = planHierarchy[sub.planType as keyof typeof planHierarchy] || 0
+    const currentHighestLevel = planHierarchy[highestPlan as keyof typeof planHierarchy] || 0
+    
+    if (subPlanLevel > currentHighestLevel) {
+      highestPlan = sub.planType
+    }
+  }
+
+  return highestPlan
+}
+
+/**
+ * Determine if we should transition the user's plan now
+ * This handles the logic for scheduled downgrades
+ */
+async function shouldTransitionUserPlan(
+  user: any, 
+  targetPlan: "FREE" | "PRO" | "ENTERPRISE",
+  activeSubscriptions: any[],
+  now: Date
+): Promise<boolean> {
+  const planHierarchy = { "FREE": 0, "PRO": 1, "ENTERPRISE": 2 }
+  const currentPlanLevel = planHierarchy[user.planType as keyof typeof planHierarchy] || 0
+  const targetPlanLevel = planHierarchy[targetPlan as keyof typeof planHierarchy] || 0
+  
+  // Always transition to higher plans immediately (upgrades)
+  if (targetPlanLevel > currentPlanLevel) {
+    console.log(`🚀 Upgrade detected: ${user.planType} → ${targetPlan}`)
+    return true
+  }
+  
+  // For downgrades, check if the current subscription period has ended
+  if (targetPlanLevel < currentPlanLevel) {
+    const subscriptionEndsAt = user.subscriptionEndsAt ? new Date(user.subscriptionEndsAt) : null
+    
+    if (!subscriptionEndsAt || subscriptionEndsAt <= now) {
+      console.log(`⏳ Downgrade period ended: ${user.planType} → ${targetPlan}`)
+      return true
+    } else {
+      console.log(`⏳ Downgrade scheduled: ${user.planType} → ${targetPlan} (waiting until ${subscriptionEndsAt})`)
+      return false
+    }
+  }
+  
+  // No plan change needed
+  return false
+}
+
+/**
+ * Get the next subscription end date from active subscriptions
+ */
+function getNextSubscriptionEndDate(activeSubscriptions: any[], now: Date): Date | null {
+  const validSubscriptions = activeSubscriptions.filter(sub => 
+    new Date(sub.currentPeriodEnd) > now
+  )
+  
+  if (validSubscriptions.length === 0) {
+    return null
+  }
+  
+  // Return the latest end date
+  const sortedSubs = validSubscriptions.sort((a, b) => 
+    new Date(b.currentPeriodEnd).getTime() - new Date(a.currentPeriodEnd).getTime()
+  )
+  
+  return new Date(sortedSubs[0].currentPeriodEnd)
+}
+
+/**
+ * Clean up expired subscriptions by marking them as expired
+ */
+async function cleanupExpiredSubscriptions(userId: string, now: Date): Promise<void> {
+  const expiredCount = await prisma.subscription.updateMany({
+    where: {
+      userId,
+      status: "ACTIVE",
+      currentPeriodEnd: {
+        lte: now
+      }
+    },
+    data: {
+      status: "EXPIRED"
+    }
+  })
+  
+  if (expiredCount.count > 0) {
+    console.log(`🧹 Cleaned up ${expiredCount.count} expired subscriptions for user ${userId}`)
+  }
 }
