@@ -403,7 +403,7 @@ async function handleOrderCreated(tx: any, orderData: any) {
     )
 
     // Create new subscription for order-based subscriptions
-    await tx.subscription.create({
+    const newSubscription = await tx.subscription.create({
       data: {
         userId,
         lemonSqueezyId: `order_${orderData.id}`,
@@ -434,40 +434,90 @@ async function handleOrderCreated(tx: any, orderData: any) {
         where: {
           userId,
           status: "ACTIVE",
-          lemonSqueezyId: { not: `order_${orderData.id}` }
+          id: { not: newSubscription.id }
         },
         data: { status: "CANCELLED" }
       })
+
+      // Grant immediate access to new plan
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isPro: planType === "PRO",
+          isEnterprise: planType === "ENTERPRISE",
+          planType,
+          subscriptionEndsAt,
+          lemonSqueezyCustomerId: String(attributes.customer_id),
+        },
+      })
+
+      return { 
+        purchase: purchase.id, 
+        planType,
+        action: "upgrade",
+        planChange: `${currentActiveSub?.planType || 'NONE'} → ${planType}`
+      }
+
+    } else if (isDowngrade) {
+      // ⏳ DOWNGRADE: Keep current plan, schedule downgrade for end of period
+      console.log("⏳ Order-based downgrade - keeping current plan until period ends")
+      
+      // Keep user on current plan until their paid period expires
+      // The new subscription exists but user keeps current benefits
+      // DON'T update user plan type yet - keep existing one
+      
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          // Keep current planType, isPro, isEnterprise unchanged
+          subscriptionEndsAt: currentActiveSub.currentPeriodEnd, // Keep current end date
+          lemonSqueezyCustomerId: String(attributes.customer_id),
+        }
+      })
+
+      // Mark the old subscription to end at its natural period
+      // The new (downgraded) subscription will become active then
+      
+      return { 
+        purchase: purchase.id, 
+        planType,
+        action: "downgrade_scheduled",
+        planChange: `${currentActiveSub?.planType || 'NONE'} → ${planType}`,
+        scheduledFor: currentActiveSub.currentPeriodEnd
+      }
+
     } else {
-      // Regular order or downgrade - let it process normally
+      // New subscription or same plan renewal
+      console.log("🔄 Order-based new subscription or renewal")
+      
+      // Cancel overlapping subscriptions
       await tx.subscription.updateMany({
         where: {
           userId,
           status: "ACTIVE",
-          lemonSqueezyId: { not: `order_${orderData.id}` }
+          id: { not: newSubscription.id }
         },
         data: { status: "CANCELLED" }
       })
-    }
 
-    // Update user plan (immediate for upgrades, scheduled for downgrades handled elsewhere)
-    await tx.user.update({
-      where: { id: userId },
-      data: {
-        isPro: planType === "PRO",
-        isEnterprise: planType === "ENTERPRISE",
+      // Update user with new plan
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isPro: planType === "PRO",
+          isEnterprise: planType === "ENTERPRISE",
+          planType,
+          subscriptionEndsAt,
+          lemonSqueezyCustomerId: String(attributes.customer_id),
+        },
+      })
+
+      return { 
+        purchase: purchase.id, 
         planType,
-        subscriptionEndsAt,
-        lemonSqueezyCustomerId: String(attributes.customer_id),
-      },
-    })
-
-    // Return the action type and plan change info
-    return { 
-      purchase: purchase.id, 
-      planType,
-      action: isUpgrade ? "upgrade" : isDowngrade ? "downgrade" : "normal",
-      planChange: `${currentActiveSub?.planType || 'NONE'} → ${planType}`
+        action: "normal",
+        planChange: `${currentActiveSub?.planType || 'NONE'} → ${planType}`
+      }
     }
   }
 
