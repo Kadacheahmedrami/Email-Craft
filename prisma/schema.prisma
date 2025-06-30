@@ -20,7 +20,8 @@ model User {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   // Credit & Subscription Management
-  credits              Int         @default(3) // Start with 3 free credits
+  credits              Int         @default(3) // Start with 3 free credits (daily renewable)
+  purchasedCredits     Int         @default(0) @map("purchased_credits") // Permanent credits from purchases
   dailyCreditsUsed     Int         @default(0) @map("daily_credits_used") // Track daily usage
   lastDailyReset       DateTime?   @map("last_daily_reset") // Track when daily credits were last reset
   isPro                Boolean     @default(false) @map("is_pro")
