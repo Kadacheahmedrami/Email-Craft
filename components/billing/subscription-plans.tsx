@@ -11,7 +11,8 @@ import { useUserCredits } from "@/contexts/user-credits-context"
 import { Check, ExternalLink, AlertTriangle, Loader2 } from "lucide-react"
 
 interface SubscriptionPlan {
-  variantId: string
+  variantId: string // UI identifier
+  apiVariantId?: string // API identifier for payment processing
   name: string
   price: number
   interval: "month" | "year"
@@ -37,7 +38,8 @@ const plans: SubscriptionPlan[] = [
     dailyCredits: 3,
   },
   {
-    variantId: "4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff",
+    variantId: "pro", // Simplified UI identifier
+    apiVariantId: "873729", // Actual API variant ID for payment processing
     name: "Pro",
     price: 9.99,
     interval: "month",
@@ -55,7 +57,8 @@ const plans: SubscriptionPlan[] = [
     popular: true,
   },
   {
-    variantId: "9caf7213-1e8c-4ef0-913f-8a01004ffdfa",
+    variantId: "enterprise", // Simplified UI identifier
+    apiVariantId: "874699", // Actual API variant ID for payment processing
     name: "Enterprise",
     price: 49.99,
     interval: "month",
@@ -86,10 +89,10 @@ export function SubscriptionPlans() {
       // Map subscription plan name to variant ID
       const planName = userCredits.activeSubscription.planName.toLowerCase()
       if (planName.includes("pro")) {
-        return "4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff"
+        return "pro"
       }
       if (planName.includes("enterprise")) {
-        return "9caf7213-1e8c-4ef0-913f-8a01004ffdfa"
+        return "enterprise"
       }
     }
     
@@ -106,6 +109,9 @@ export function SubscriptionPlans() {
   const handleSubscribe = async (plan: SubscriptionPlan) => {
     if (plan.variantId === "free" || plan.current) return
 
+    // For paid plans, use the API variant ID; for free plan, use the variant ID
+    const planIdToSend = plan.apiVariantId || plan.variantId
+
     try {
       setLoading(plan.variantId)
       
@@ -116,7 +122,7 @@ export function SubscriptionPlans() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          planId: plan.variantId,
+          planId: planIdToSend, // Use the correct API variant ID
           returnUrl: `${window.location.origin}/dashboard?checkout=success&plan=${plan.name.toLowerCase()}`
         }),
       })
