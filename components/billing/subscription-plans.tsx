@@ -19,7 +19,6 @@ interface SubscriptionPlan {
   dailyCredits: number
   popular?: boolean
   current?: boolean
-  checkoutUrl?: string
 }
 
 const plans: SubscriptionPlan[] = [
@@ -54,8 +53,6 @@ const plans: SubscriptionPlan[] = [
     ],
     dailyCredits: 10,
     popular: true,
-    checkoutUrl:
-      "https://email-craft-hawiyat.lemonsqueezy.com/checkout/buy/4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff",
   },
   {
     variantId: "9caf7213-1e8c-4ef0-913f-8a01004ffdfa",
@@ -73,8 +70,6 @@ const plans: SubscriptionPlan[] = [
       "Custom training",
     ],
     dailyCredits: -1, // Unlimited
-    checkoutUrl:
-      "https://email-craft-hawiyat.lemonsqueezy.com/checkout/buy/9caf7213-1e8c-4ef0-913f-8a01004ffdfa",
   },
 ]
 
@@ -111,29 +106,76 @@ export function SubscriptionPlans() {
   const handleSubscribe = async (plan: SubscriptionPlan) => {
     if (plan.variantId === "free" || plan.current) return
 
-    if (!plan.checkoutUrl) {
-      toast({
-        title: "Error",
-        description: "Checkout URL not available for this plan",
-        variant: "destructive",
-      })
-      return
-    }
-
     try {
       setLoading(plan.variantId)
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      window.open(plan.checkoutUrl, "_blank")
-      toast({
-        title: "Redirecting to Checkout",
-        description: `Opening ${plan.name} plan checkout in a new tab...`,
+      
+      // Call our checkout API endpoint
+      const response = await fetch('/api/checkout/subscription', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          planId: plan.variantId,
+          returnUrl: `${window.location.origin}/dashboard?checkout=success&plan=${plan.name.toLowerCase()}`
+        }),
       })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to create checkout session')
+      }
+
+      if (data.success && data.checkoutUrl) {
+        // Show success toast
+        toast({
+          title: "Redirecting to Checkout",
+          description: `Opening ${plan.name} plan checkout. You'll be redirected to complete your purchase.`,
+        })
+
+        // Redirect to checkout
+        window.location.href = data.checkoutUrl
+      } else {
+        throw new Error('Invalid checkout response')
+      }
     } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to open checkout page",
-        variant: "destructive",
-      })
+      console.error('Checkout error:', error)
+      
+      // Handle specific error cases
+      if (error instanceof Error) {
+        if (error.message.includes('already have an active')) {
+          toast({
+            title: "Already Subscribed",
+            description: error.message,
+            variant: "destructive",
+          })
+        } else if (error.message.includes('Unauthorized')) {
+          toast({
+            title: "Authentication Required",
+            description: "Please log in to upgrade your plan.",
+            variant: "destructive",
+          })
+        } else if (error.message.includes('Network error')) {
+          toast({
+            title: "Connection Error",
+            description: "Please check your internet connection and try again.",
+            variant: "destructive",
+          })
+        } else {
+          toast({
+            title: "Checkout Error",
+            description: error.message || "Failed to create checkout session. Please try again.",
+            variant: "destructive",
+          })
+        }
+      } else {
+        toast({
+          title: "Unexpected Error",
+          description: "Something went wrong. Please try again later.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(null)
     }
@@ -279,8 +321,8 @@ export function SubscriptionPlans() {
                   >
                     {loading === plan.variantId ? (
                       <>
-                        <ExternalLink className="h-4 w-4 mr-2 animate-pulse" />
-                        Opening checkout...
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Creating checkout...
                       </>
                     ) : plan.price === 0 ? (
                       "Get Started"
@@ -346,7 +388,7 @@ export function SubscriptionPlans() {
                     : "border hover:border-muted-foreground/50"
               }`}>
               {/* Badges */}
-              {plan.popular && (
+              {plan.popular && !plan.current && (
                 <Badge className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-foreground text-background px-3 py-1 text-xs font-medium">
                   Most Popular
                 </Badge>
@@ -391,20 +433,20 @@ export function SubscriptionPlans() {
                 {/* Action Button */}
                 <Button
                   className={`w-full mt-4 ${
-                    plan.popular
+                    plan.popular && !plan.current
                       ? "bg-foreground text-background hover:bg-foreground/90"
                       : plan.current
                         ? "bg-green-500 text-white hover:bg-green-600"
                         : ""
                   }`}
-                  variant={plan.popular ? "default" : plan.current ? "default" : "outline"}
+                  variant={plan.popular && !plan.current ? "default" : plan.current ? "default" : "outline"}
                   onClick={() => handleSubscribe(plan)}
                   disabled={loading === plan.variantId || plan.current}
                 >
                   {loading === plan.variantId ? (
                     <>
-                      <ExternalLink className="h-4 w-4 mr-2 animate-pulse" />
-                      Opening checkout...
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Creating checkout...
                     </>
                   ) : plan.current ? (
                     "Current Plan"
@@ -495,8 +537,7 @@ export function SubscriptionPlans() {
           <span className="font-medium">Secure Checkout</span>
         </div>
         <p className="text-sm text-muted-foreground">
-          Clicking upgrade will open a secure LemonSqueezy checkout page in a new tab where you can complete your
-          purchase.
+          Clicking upgrade will create a secure checkout session and redirect you to complete your purchase safely.
         </p>
       </motion.div>
 
