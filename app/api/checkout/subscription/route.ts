@@ -3,15 +3,59 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 
-// Plan configuration mapping
+// Helper function to fetch and log available variants (for debugging)
+async function debugLemonSqueezyVariants() {
+  const apiKey = process.env.LEMONSQUEEZY_API_KEY
+  const storeId = process.env.LEMONSQUEEZY_STORE_ID
+  
+  try {
+    console.log(`🔍 Debugging LemonSqueezy store ${storeId}...`)
+    
+    // Get all variants for the store
+    const response = await fetch(`https://api.lemonsqueezy.com/v1/variants?filter[store_id]=${storeId}`, {
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Accept": "application/vnd.api+json",
+      },
+    })
+    
+    if (!response.ok) {
+      console.error(`❌ Failed to fetch variants: ${response.status}`)
+      return
+    }
+    
+    const data = await response.json()
+    console.log(`📦 Available variants in store ${storeId}:`)
+    
+    if (data.data && data.data.length > 0) {
+      data.data.forEach((variant: any) => {
+        console.log(`  - ID: ${variant.id}`)
+        console.log(`    Name: ${variant.attributes.name}`)
+        console.log(`    Price: $${variant.attributes.price / 100}`)
+        console.log(`    Interval: ${variant.attributes.interval}`)
+        console.log(`    Product ID: ${variant.relationships?.product?.data?.id}`)
+        console.log('    ---')
+      })
+    } else {
+      console.log('  No variants found in this store')
+    }
+    
+  } catch (error) {
+    console.error('❌ Error fetching variants:', error)
+  }
+}
+
+// Plan configuration mapping - UPDATE THESE WITH YOUR ACTUAL VARIANT IDs
 const PLAN_CONFIG = {
-  "4a0c5fc3-5818-43b2-8cd7-baf8195cd9ff": {
+  // TODO: Replace these placeholder IDs with actual variant IDs from your LemonSqueezy store
+  // Run the debug function above to get the correct IDs
+  "873729": {
     name: "Pro",
     planType: "PRO",
     price: 9.99,
     interval: "month"
   },
-  "9caf7213-1e8c-4ef0-913f-8a01004ffdfa": {
+  "874699": {
     name: "Enterprise", 
     planType: "ENTERPRISE",
     price: 49.99,
@@ -30,7 +74,15 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const { planId, returnUrl } = body
+    const { planId, returnUrl, debug } = body
+
+    // Debug mode - fetch and display available variants
+    if (debug === true) {
+      await debugLemonSqueezyVariants()
+      return NextResponse.json({ 
+        message: "Debug info logged to console. Check your server logs for available variant IDs." 
+      })
+    }
 
     if (!planId) {
       return NextResponse.json({ error: "Plan ID required" }, { status: 400 })
@@ -38,7 +90,12 @@ export async function POST(req: NextRequest) {
 
     // Validate plan ID
     if (!PLAN_CONFIG[planId as PlanId]) {
-      return NextResponse.json({ error: "Invalid plan ID" }, { status: 400 })
+      console.error(`❌ Invalid plan ID: ${planId}`)
+      console.log(`Available plan IDs: ${Object.keys(PLAN_CONFIG).join(', ')}`)
+      return NextResponse.json({ 
+        error: "Invalid plan ID",
+        availablePlans: Object.keys(PLAN_CONFIG)
+      }, { status: 400 })
     }
 
     const planConfig = PLAN_CONFIG[planId as PlanId]
@@ -56,6 +113,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Server configuration error" }, { status: 500 })
       }
     }
+
+    // Log environment variables (safely)
+    console.log(`🔧 Using store ID: ${requiredEnvVars.LEMONSQUEEZY_STORE_ID}`)
+    console.log(`🔧 API Key length: ${requiredEnvVars.LEMONSQUEEZY_API_KEY?.length} chars`)
 
     // Get user with subscription info
     const user = await prisma.user.findUnique({
@@ -153,6 +214,8 @@ export async function POST(req: NextRequest) {
     }
 
     console.log(`🚀 Creating LemonSqueezy checkout for user ${user.id}, plan: ${planConfig.name}`)
+    console.log(`🔧 Using variant ID: ${planId}`)
+    console.log(`🔧 Checkout data:`, JSON.stringify(checkoutData, null, 2))
 
     // Create LemonSqueezy checkout
     const response = await fetch("https://api.lemonsqueezy.com/v1/checkouts", {
@@ -165,16 +228,36 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify(checkoutData),
     })
 
+    const responseText = await response.text()
+    console.log(`📋 LemonSqueezy response status: ${response.status}`)
+    console.log(`📋 LemonSqueezy response: ${responseText}`)
+
     if (!response.ok) {
-      const errorData = await response.text()
-      console.error(`❌ LemonSqueezy API error: ${response.status} - ${errorData}`)
+      console.error(`❌ LemonSqueezy API error: ${response.status} - ${responseText}`)
+      
+      // Parse error response for better debugging
+      try {
+        const errorData = JSON.parse(responseText)
+        if (errorData.errors) {
+          errorData.errors.forEach((error: any) => {
+            console.error(`  Error: ${error.title} - ${error.detail}`)
+            if (error.source?.pointer) {
+              console.error(`  Source: ${error.source.pointer}`)
+            }
+          })
+        }
+      } catch (e) {
+        // Response wasn't JSON
+      }
+      
       return NextResponse.json({ 
         error: "Failed to create checkout session",
-        details: response.status >= 500 ? "Payment service temporarily unavailable" : "Invalid checkout configuration"
+        details: response.status >= 500 ? "Payment service temporarily unavailable" : "Invalid checkout configuration",
+        debugInfo: process.env.NODE_ENV === 'development' ? responseText : undefined
       }, { status: 500 })
     }
 
-    const checkout = await response.json()
+    const checkout = JSON.parse(responseText)
 
     if (!checkout?.data?.attributes?.url) {
       console.error("❌ Invalid checkout response structure:", checkout)
@@ -234,7 +317,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ 
-      error: "An unexpected error occurred. Please try again later." 
+      error: "An unexpected error occurred. Please try again later.",
+      debugInfo: process.env.NODE_ENV === 'development' ? error instanceof Error ? error.message : String(error) : undefined
     }, { status: 500 })
   }
 }
