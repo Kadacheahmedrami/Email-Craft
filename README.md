@@ -14,5 +14,4 @@ graph TD
     J["Template Database"] --> D
     K["Database Context"] --> E
     L["Image Assets"] --> E
-    M["User Preferences"] --> D
 ```
