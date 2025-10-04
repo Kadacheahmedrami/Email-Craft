@@ -406,12 +406,12 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
               {/* Prominent links section - Mobile Responsive */}
               <div className="flex flex-wrap items-center justify-center gap-4 lg:gap-6">
                 <Button variant="ghost" size="sm" asChild>
-                  <a href="https://email-craft.vercel.app/privacy" className="text-sm font-medium hover:text-primary">
+                  <a href="/privacy" className="text-sm font-medium hover:text-primary">
                     Politique de confidentialité
                   </a>
                 </Button>
                 <Button variant="ghost" size="sm" asChild>
-                  <a href="https://email-craft.vercel.app/terms" className="text-sm font-medium hover:text-primary">
+                  <a href="/terms" className="text-sm font-medium hover:text-primary">
                     Terms of Service
                   </a>
                 </Button>
