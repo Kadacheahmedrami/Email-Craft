@@ -1,5 +1,5 @@
 // =======================
-// Enhanced /api/user/credits - Get user credits and subscription info with optional deduction
+// Enhanced /api/user - Get user subscription info
 // Supports FREE, PRO, and ENTERPRISE plans with automatic plan transitions
 // Handles upgrades (immediate) and downgrades (scheduled) automatically
 // =======================
@@ -19,11 +19,9 @@ export async function GET(req: NextRequest) {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
       select: {
-        credits: true,
         isPro: true,
         isEnterprise: true,
         planType: true,
-        lastCreditRefill: true,
         subscriptionEndsAt: true,
         subscriptions: {
           where: { status: "ACTIVE" },
@@ -45,11 +43,9 @@ export async function GET(req: NextRequest) {
       const refreshedUser = await prisma.user.findUnique({
         where: { id: session.user.id },
         select: {
-          credits: true,
           isPro: true,
           isEnterprise: true,
           planType: true,
-          lastCreditRefill: true,
           subscriptionEndsAt: true,
           subscriptions: {
             where: { status: "ACTIVE" },
@@ -66,40 +62,9 @@ export async function GET(req: NextRequest) {
       currentUser = refreshedUser
     }
 
-    // Check if we need to refill daily credits
-    const now = new Date()
-    const lastRefill = currentUser.lastCreditRefill
-    const shouldRefill = !lastRefill || 
-      (now.getTime() - lastRefill.getTime()) >= 24 * 60 * 60 * 1000
-
-    if (shouldRefill) {
-      // Determine daily credits based on EFFECTIVE plan type
-      let dailyCredits = 3 // Default for FREE
-      
-      if (effectivePlan === "ENTERPRISE") {
-        dailyCredits = 100 // Enterprise gets 100 daily credits
-      } else if (effectivePlan === "PRO") {
-        dailyCredits = 10 // Pro gets 10 daily credits
-      }
-      
-      console.log(`💳 Daily credit refill: User ${session.user.id} getting ${dailyCredits} credits (Plan: ${effectivePlan})`)
-      
-      // SET credits to daily amount (don't accumulate)
-      await prisma.user.update({
-        where: { id: session.user.id },
-        data: {
-          credits: dailyCredits,
-          lastCreditRefill: now,
-        },
-      })
-
-      currentUser.credits = dailyCredits
-    }
-
     return NextResponse.json({
       success: true,
       data: {
-        credits: currentUser.credits,
         isPro: effectivePlan === "PRO",
         isEnterprise: effectivePlan === "ENTERPRISE",
         planType: effectivePlan,
@@ -109,128 +74,8 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (error) {
-    console.error("Error fetching user credits:", error)
-    return NextResponse.json({ error: "Failed to fetch credits" }, { status: 500 })
-  }
-}
-
-// POST method to deduct credits
-export async function POST(req: NextRequest) {
-  try {
-    const session = await getServerSession(authOptions)
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
-    const body = await req.json()
-    const { amount = 1, action = "message" } = body
-
-    // Validate amount
-    if (typeof amount !== "number" || amount < 0) {
-      return NextResponse.json({ error: "Invalid amount" }, { status: 400 })
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: {
-        credits: true,
-        isPro: true,
-        isEnterprise: true,
-        planType: true,
-        lastCreditRefill: true,
-        subscriptionEndsAt: true,
-        subscriptions: {
-          where: { status: "ACTIVE" },
-          orderBy: { createdAt: "desc" },
-        },
-      },
-    })
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 })
-    }
-
-    // Process any pending plan transitions and get the effective plan
-    const { effectivePlan, planUpdated } = await processUserPlanTransitions(session.user.id, user)
-
-    // Refresh user data if plan was updated
-    let currentUser = user
-    if (planUpdated) {
-      const refreshedUser = await prisma.user.findUnique({
-        where: { id: session.user.id },
-        select: {
-          credits: true,
-          isPro: true,
-          isEnterprise: true,
-          planType: true,
-          lastCreditRefill: true,
-          subscriptionEndsAt: true,
-          subscriptions: {
-            where: { status: "ACTIVE" },
-            orderBy: { createdAt: "desc" },
-            take: 1,
-          },
-        },
-      })
-      
-      if (!refreshedUser) {
-        return NextResponse.json({ error: "User not found after update" }, { status: 404 })
-      }
-      
-      currentUser = refreshedUser
-    }
-
-    // Check if user has enough credits
-    if (currentUser.credits < amount) {
-      return NextResponse.json({ 
-        error: "Insufficient credits",
-        data: {
-          credits: currentUser.credits,
-          isPro: effectivePlan === "PRO",
-          isEnterprise: effectivePlan === "ENTERPRISE",
-          planType: effectivePlan,
-          required: amount
-        }
-      }, { status: 400 })
-    }
-
-    // Deduct credits
-    const updatedUser = await prisma.user.update({
-      where: { id: session.user.id },
-      data: {
-        credits: currentUser.credits - amount,
-      },
-      select: {
-        credits: true,
-        isPro: true,
-        isEnterprise: true,
-        planType: true,
-        subscriptionEndsAt: true,
-        subscriptions: {
-          where: { status: "ACTIVE" },
-          orderBy: { createdAt: "desc" },
-          take: 1,
-        },
-      },
-    })
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        credits: updatedUser.credits,
-        isPro: effectivePlan === "PRO",
-        isEnterprise: effectivePlan === "ENTERPRISE",
-        planType: effectivePlan,
-        subscriptionEndsAt: updatedUser.subscriptionEndsAt,
-        activeSubscription: updatedUser.subscriptions[0] || null,
-        deducted: amount,
-        planTransitioned: planUpdated,
-      },
-    })
-  } catch (error) {
-    console.error("Error deducting credits:", error)
-    return NextResponse.json({ error: "Failed to deduct credits" }, { status: 500 })
+    console.error("Error fetching user info:", error)
+    return NextResponse.json({ error: "Failed to fetch user info" }, { status: 500 })
   }
 }
 

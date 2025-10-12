@@ -19,17 +19,12 @@ model User {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  // Credit & Subscription Management
-  credits              Int         @default(3) // Start with 3 free credits (daily renewable)
-  purchasedCredits     Int         @default(0) @map("purchased_credits") // Permanent credits from purchases
-  dailyCreditsUsed     Int         @default(0) @map("daily_credits_used") // Track daily usage
-  lastDailyReset       DateTime?   @map("last_daily_reset") // Track when daily credits were last reset
+  // Subscription Management
   isPro                Boolean     @default(false) @map("is_pro")
   isEnterprise         Boolean     @default(false) @map("is_enterprise")
   planType             PlanType    @default(FREE) @map("plan_type")
-  lastCreditRefill     DateTime?   @map("last_credit_refill")
   subscriptionEndsAt   DateTime?   @map("subscription_ends_at")
-  lemonSqueezyCustomerId String?   @unique @map("lemonsqueezy_customer_id")
+  stripeCustomerId     String?     @unique @map("stripe_customer_id")
 
   // Relations
   chats         Chat[]
@@ -38,19 +33,69 @@ model User {
   sessions      Session[]
   accounts      Account[]
   subscriptions Subscription[]
-  purchases     Purchase[]
 
   @@map("users")
 }
+// NextAuth.js required models
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  expires      DateTime
+  sessionToken String   @unique @map("session_token") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expires])
+  @@map("sessions")
+}
+
+model Account {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  refresh_token     String?  @db.Text
+  access_token      String?  @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?  @db.Text
+  session_state     String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model VerificationToken {
+  identifier String   @db.VarChar(255)
+  token      String   @unique @db.VarChar(500)
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+
+
+
 
 model Subscription {
   id                    String            @id @default(uuid()) @db.Uuid
   userId                String            @map("user_id") @db.Uuid
-  lemonSqueezyId        String            @unique @map("lemonsqueezy_id")
+  stripeSubscriptionId  String            @unique @map("stripe_subscription_id")
   status                SubscriptionStatus
   planName              String            @map("plan_name") // "Pro Monthly", "Enterprise Monthly"
   planType              PlanType          @map("plan_type") // FREE, PRO, ENTERPRISE
-  price                 Int               // Price in cents ( for $9.99,  for $49.99)
+  price                 Int               // Price in cents
   currency              String            @default("USD")
   currentPeriodStart    DateTime          @map("current_period_start")
   currentPeriodEnd      DateTime          @map("current_period_end")
@@ -66,30 +111,6 @@ model Subscription {
   @@index([planType])
   @@index([currentPeriodEnd])
   @@map("subscriptions")
-}
-
-model Purchase {
-  id                String        @id @default(uuid()) @db.Uuid
-  userId            String        @map("user_id") @db.Uuid
-  lemonSqueezyId    String        @unique @map("lemonsqueezy_id")
-  type              PurchaseType
-  productName       String        @map("product_name") // "20 Credits Pack", "Pro Monthly", "Enterprise Monthly"
-  planType          PlanType?     @map("plan_type") // For subscription purchases
-  creditsGranted    Int           @map("credits_granted") // For credit packs
-  price             Int           // Price in cents
-  currency          String        @default("USD")
-  status            PurchaseStatus
-  completedAt       DateTime?     @map("completed_at")
-  createdAt         DateTime      @default(now()) @map("created_at")
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([status])
-  @@index([planType])
-  @@index([completedAt])
-  @@map("purchases")
 }
 
 model Chat {
@@ -118,7 +139,6 @@ model Message {
   content           String   @db.Text
   generatedTemplate String?  @map("generated_template") @db.Text
   metadata          Json     @default("{}")
-  creditsUsed       Int      @default(1) @map("credits_used") // Track credits per generation
   createdAt         DateTime @default(now()) @map("created_at")
 
   // Relations
@@ -178,53 +198,7 @@ model EmailSend {
   @@map("email_sends")
 }
 
-// NextAuth.js required models
-model Session {
-  id           String   @id @default(uuid()) @db.Uuid
-  userId       String   @map("user_id") @db.Uuid
-  expires      DateTime
-  sessionToken String   @unique @map("session_token") @db.VarChar(500)
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([expires])
-  @@map("sessions")
-}
-
-model Account {
-  id                String   @id @default(uuid()) @db.Uuid
-  userId            String   @map("user_id") @db.Uuid
-  type              String
-  provider          String
-  providerAccountId String   @map("provider_account_id")
-  refresh_token     String?  @db.Text
-  access_token      String?  @db.Text
-  expires_at        Int?
-  token_type        String?
-  scope             String?
-  id_token          String?  @db.Text
-  session_state     String?
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([provider, providerAccountId])
-  @@index([userId])
-  @@map("accounts")
-}
-
-model VerificationToken {
-  identifier String   @db.VarChar(255)
-  token      String   @unique @db.VarChar(500)
-  expires    DateTime
-
-  @@unique([identifier, token])
-  @@map("verification_tokens")
-}
 
 // Enums
 enum Role {
@@ -244,19 +218,6 @@ enum SubscriptionStatus {
   EXPIRED     @map("expired")
   PAST_DUE    @map("past_due")
   PAUSED      @map("paused")
-}
-
-enum PurchaseType {
-  CREDIT_PACK   @map("credit_pack")
-  SUBSCRIPTION  @map("subscription")
-  ONE_TIME      @map("one_time")
-}
-
-enum PurchaseStatus {
-  PENDING   @map("pending")
-  COMPLETED @map("completed")
-  FAILED    @map("failed")
-  REFUNDED  @map("refunded")
 }
 
 enum PlanType {
