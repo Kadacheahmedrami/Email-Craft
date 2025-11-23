@@ -1,12 +1,20 @@
 // =======================
-// Enhanced /api/user - Get user subscription info
+// Enhanced /api/user - Get user subscription info with Credits
 // Supports FREE, PRO, and ENTERPRISE plans with automatic plan transitions
 // Handles upgrades (immediate) and downgrades (scheduled) automatically
+// Includes daily credit reset logic
 // =======================
 import { type NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+
+// Credit allocation by plan type
+const CREDITS_BY_PLAN = {
+  FREE: 10,
+  PRO: 100,
+  ENTERPRISE: 600,
+} as const
 
 export async function GET(req: NextRequest) {
   try {
@@ -23,6 +31,9 @@ export async function GET(req: NextRequest) {
         isEnterprise: true,
         planType: true,
         subscriptionEndsAt: true,
+        credits: true,
+        creditsUsed: true,
+        lastCreditReset: true,
         subscriptions: {
           where: { status: "ACTIVE" },
           orderBy: { createdAt: "desc" },
@@ -37,9 +48,12 @@ export async function GET(req: NextRequest) {
     // Process any pending plan transitions and get the effective plan
     const { effectivePlan, planUpdated } = await processUserPlanTransitions(session.user.id, user)
 
-    // Refresh user data if plan was updated
+    // Check and reset daily credits if needed
+    const creditsUpdated = await checkAndResetDailyCredits(session.user.id, effectivePlan, user.lastCreditReset)
+
+    // Refresh user data if plan or credits were updated
     let currentUser = user
-    if (planUpdated) {
+    if (planUpdated || creditsUpdated) {
       const refreshedUser = await prisma.user.findUnique({
         where: { id: session.user.id },
         select: {
@@ -47,6 +61,9 @@ export async function GET(req: NextRequest) {
           isEnterprise: true,
           planType: true,
           subscriptionEndsAt: true,
+          credits: true,
+          creditsUsed: true,
+          lastCreditReset: true,
           subscriptions: {
             where: { status: "ACTIVE" },
             orderBy: { createdAt: "desc" },
@@ -69,8 +86,13 @@ export async function GET(req: NextRequest) {
         isEnterprise: effectivePlan === "ENTERPRISE",
         planType: effectivePlan,
         subscriptionEndsAt: currentUser.subscriptionEndsAt,
+        credits: currentUser.credits,
+        creditsUsed: currentUser.creditsUsed,
+        lastCreditReset: currentUser.lastCreditReset,
+        dailyCreditLimit: CREDITS_BY_PLAN[effectivePlan],
         activeSubscription: currentUser.subscriptions?.[0] || null,
         planTransitioned: planUpdated, // Let frontend know if plan changed
+        creditsReset: creditsUpdated, // Let frontend know if credits were reset
       },
     })
   } catch (error) {
@@ -80,11 +102,60 @@ export async function GET(req: NextRequest) {
 }
 
 /**
+ * Check if 24 hours have passed since last credit reset and reset if needed
+ */
+async function checkAndResetDailyCredits(
+  userId: string,
+  planType: "FREE" | "PRO" | "ENTERPRISE",
+  lastCreditReset: Date
+): Promise<boolean> {
+  const now = new Date()
+  const hoursSinceReset = (now.getTime() - new Date(lastCreditReset).getTime()) / (1000 * 60 * 60)
+  
+  // Reset if 24 hours have passed
+  if (hoursSinceReset >= 24) {
+    const dailyCredits = CREDITS_BY_PLAN[planType]
+    
+    console.log(`🔄 Resetting daily credits for user ${userId}: ${dailyCredits} credits (${planType} plan)`)
+    
+    // Update user credits
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        credits: dailyCredits,
+        creditsUsed: 0,
+        lastCreditReset: now,
+      },
+    })
+    
+    // Log credit reset in history
+    await prisma.creditHistory.create({
+      data: {
+        userId,
+        action: "DAILY_RESET",
+        amount: dailyCredits,
+        balance: dailyCredits,
+        description: `Daily credit reset for ${planType} plan`,
+        metadata: {
+          planType,
+          resetTime: now.toISOString(),
+        },
+      },
+    })
+    
+    return true
+  }
+  
+  return false
+}
+
+/**
  * Process any pending plan transitions for a user and return the effective plan
  * This handles:
  * 1. Scheduled downgrades that should now take effect
  * 2. Expired subscriptions that should downgrade user to FREE
  * 3. Multiple overlapping subscriptions
+ * 4. Credit reallocation when plan changes
  */
 async function processUserPlanTransitions(userId: string, user: any): Promise<{
   effectivePlan: "FREE" | "PRO" | "ENTERPRISE",
@@ -117,7 +188,9 @@ async function processUserPlanTransitions(userId: string, user: any): Promise<{
     if (shouldTransition) {
       console.log(`🔄 Transitioning user ${userId}: ${user.planType} → ${targetPlan}`)
       
-      // Update user's plan
+      const newDailyCredits = CREDITS_BY_PLAN[targetPlan]
+      
+      // Update user's plan and reset credits for new plan
       await prisma.user.update({
         where: { id: userId },
         data: {
@@ -125,6 +198,25 @@ async function processUserPlanTransitions(userId: string, user: any): Promise<{
           isPro: targetPlan === "PRO",
           isEnterprise: targetPlan === "ENTERPRISE",
           subscriptionEndsAt: getNextSubscriptionEndDate(activeSubscriptions, now),
+          credits: newDailyCredits,
+          creditsUsed: 0,
+          lastCreditReset: now,
+        },
+      })
+      
+      // Log plan change and credit adjustment
+      await prisma.creditHistory.create({
+        data: {
+          userId,
+          action: "DAILY_RESET",
+          amount: newDailyCredits,
+          balance: newDailyCredits,
+          description: `Plan changed from ${user.planType} to ${targetPlan}`,
+          metadata: {
+            oldPlan: user.planType,
+            newPlan: targetPlan,
+            changeTime: now.toISOString(),
+          },
         },
       })
       

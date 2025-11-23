@@ -26,6 +26,11 @@ model User {
   subscriptionEndsAt   DateTime?   @map("subscription_ends_at")
   stripeCustomerId     String?     @unique @map("stripe_customer_id")
 
+  // Credits System - Daily Reset
+  credits              Int         @default(10) // Daily credits: FREE=10, PRO=100, ENTERPRISE=600
+  creditsUsed          Int         @default(0) @map("credits_used")
+  lastCreditReset      DateTime    @default(now()) @map("last_credit_reset") // Tracks daily reset
+
   // Relations
   chats         Chat[]
   images        Image[]
@@ -33,9 +38,30 @@ model User {
   sessions      Session[]
   accounts      Account[]
   subscriptions Subscription[]
+  creditHistory CreditHistory[]
 
   @@map("users")
 }
+
+// Credit History for tracking usage
+model CreditHistory {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  action      CreditAction
+  amount      Int          // Positive for additions, negative for deductions
+  balance     Int          // Balance after this transaction
+  description String?      @db.Text
+  metadata    Json         @default("{}")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt(sort: Desc)])
+  @@map("credit_history")
+}
+
 // NextAuth.js required models
 model Session {
   id           String   @id @default(uuid()) @db.Uuid
@@ -83,10 +109,6 @@ model VerificationToken {
   @@unique([identifier, token])
   @@map("verification_tokens")
 }
-
-
-
-
 
 model Subscription {
   id                    String            @id @default(uuid()) @db.Uuid
@@ -198,8 +220,6 @@ model EmailSend {
   @@map("email_sends")
 }
 
-
-
 // Enums
 enum Role {
   USER @map("user")
@@ -224,4 +244,12 @@ enum PlanType {
   FREE       @map("free")
   PRO        @map("pro")
   ENTERPRISE @map("enterprise")
+}
+
+enum CreditAction {
+  DAILY_RESET     @map("daily_reset")     // Daily credit reset
+  USAGE           @map("usage")           // Credits used
+  REFUND          @map("refund")          // Credits refunded
+  BONUS           @map("bonus")           // Bonus credits
+  ADMIN_ADJUSTMENT @map("admin_adjustment") // Manual adjustment
 }

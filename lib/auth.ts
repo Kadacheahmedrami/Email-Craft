@@ -1,6 +1,5 @@
 // lib/auth.ts - Fixed authentication with proper cookie configuration
 import { PrismaAdapter } from "@auth/prisma-adapter";
-import NextAuth from "next-auth";
 import { getServerSession } from "next-auth/next";
 import GoogleProvider from "next-auth/providers/google";
 import { prisma } from "@/lib/prisma";
