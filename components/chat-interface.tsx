@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Badge } from "@/components/ui/badge"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   Send,
   Loader2,
@@ -20,6 +21,7 @@ import {
   CheckCircle2,
   Coins,
   Crown,
+  Eye,
 } from "lucide-react"
 
 interface Message {
@@ -71,6 +73,8 @@ export function ChatInterface({
   const [imageCount, setImageCount] = useState(0)
   const [userCredits, setUserCredits] = useState<UserCredits | null>(null)
   const [isLoadingCredits, setIsLoadingCredits] = useState(false)
+  const [templatePreviewId, setTemplatePreviewId] = useState<string | null>(null)
+  const [templatePreviewContent, setTemplatePreviewContent] = useState("")
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -80,7 +84,7 @@ export function ChatInterface({
   // Fetch user credits - Fixed to prevent infinite loop
   const fetchUserCredits = useCallback(async () => {
     if (isLoadingCredits) return
-    
+
     setIsLoadingCredits(true)
     try {
       const response = await fetch("/api/user/credits")
@@ -153,7 +157,9 @@ export function ChatInterface({
 
     // Check if user has enough credits
     if (!hasCredits) {
-      alert("You don't have enough credits to send a message. Please upgrade to Pro or wait for your daily credits to refill.")
+      alert(
+        "You don't have enough credits to send a message. Please upgrade to Pro or wait for your daily credits to refill.",
+      )
       return
     }
 
@@ -374,12 +380,11 @@ export function ChatInterface({
             <span className="hidden sm:inline">Pro</span>
           </Badge>
         ) : null}
-        <Badge 
-          variant={userCredits.credits > 0 ? "secondary" : "destructive"} 
-          className="gap-1"
-        >
+        <Badge variant={userCredits.credits > 0 ? "secondary" : "destructive"} className="gap-1">
           <Coins className="h-3 w-3" />
-          <span>{userCredits.credits} credit{userCredits.credits !== 1 ? "s" : ""}</span>
+          <span>
+            {userCredits.credits} credit{userCredits.credits !== 1 ? "s" : ""}
+          </span>
         </Badge>
       </div>
     )
@@ -438,7 +443,7 @@ export function ChatInterface({
           <CreditsDisplay />
           {imageCount > 0 && (
             <Badge variant="secondary" className="gap-1">
-              <ImageIcon className="h-3 w-3" />
+              <ImageIcon className="h-3 w-3 mr-1" />
               {imageCount} image{imageCount !== 1 ? "s" : ""}
             </Badge>
           )}
@@ -449,7 +454,7 @@ export function ChatInterface({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full max-w-4xl">
         <Button
           variant="outline"
-          className="justify-start text-left h-auto p-4 hover:shadow-md transition-all"
+          className="justify-start text-left h-auto p-4 hover:shadow-md transition-all bg-transparent"
           onClick={() => handleQuickStart("Create a modern newsletter template with a hero section")}
           disabled={!hasCredits}
         >
@@ -460,7 +465,7 @@ export function ChatInterface({
         </Button>
         <Button
           variant="outline"
-          className="justify-start text-left h-auto p-4 hover:shadow-md transition-all"
+          className="justify-start text-left h-auto p-4 hover:shadow-md transition-all bg-transparent"
           onClick={() => handleQuickStart("Design a welcome email for new users")}
           disabled={!hasCredits}
         >
@@ -471,7 +476,7 @@ export function ChatInterface({
         </Button>
         <Button
           variant="outline"
-          className="justify-start text-left h-auto p-4 hover:shadow-md transition-all"
+          className="justify-start text-left h-auto p-4 hover:shadow-md transition-all bg-transparent"
           onClick={() => handleQuickStart("Generate a professional invoice email template")}
           disabled={!hasCredits}
         >
@@ -531,7 +536,7 @@ export function ChatInterface({
                     className={`flex gap-3 lg:gap-4 ${message.role === "USER" ? "justify-end" : "justify-start"} animate-in slide-in-from-bottom-2 duration-300`}
                   >
                     <div
-                      className={`flex gap-3 max-w-[90%] sm:max-w-[85%] lg:max-w-[80%] ${message.role === "USER" ? "flex-row-reverse" : "flex-row"}`}
+                      className={`flex gap-3 max-w-[80%] ${message.role === "USER" ? "flex-row-reverse" : "flex-row"}`}
                     >
                       {/* Avatar */}
                       <div
@@ -546,13 +551,25 @@ export function ChatInterface({
 
                       {/* Message Content */}
                       <div
-                        className={`rounded-xl p-3 lg:p-4 ${
+                        className={`rounded-xl p-3 lg:p-4 w-full ${
                           message.role === "USER"
                             ? "bg-primary text-primary-foreground"
                             : "bg-muted border border-border/50"
                         }`}
                       >
-                        <p className="text-base leading-relaxed break-words whitespace-pre-wrap">{message.content}</p>
+                        <p className="text-base leading-relaxed break-words whitespace-pre-wrap overflow-hidden text-wrap word-break">
+                          {(() => {
+                            const content = message.content
+                            // Check if content contains HTML template markers
+                            const htmlStart = content.indexOf("<!DOCTYPE")
+                            if (htmlStart > -1) {
+                              // Return only the text before the HTML template starts
+                              return content.substring(0, htmlStart).trim()
+                            }
+                            // If no HTML found, return the full content
+                            return content
+                          })()}
+                        </p>
 
                         {/* Timestamp */}
                         <div
@@ -564,6 +581,19 @@ export function ChatInterface({
                         {/* Template Actions */}
                         {message.generatedTemplate && (
                           <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-border/50">
+                            <Button
+                              size="sm"
+                              variant="default"
+                              onClick={() => {
+                                setTemplatePreviewContent(message.generatedTemplate!)
+                                setTemplatePreviewId(message.id)
+                              }}
+                              className="h-8"
+                            >
+                              <Eye className="h-3 w-3 mr-1" />
+                              <span className="hidden sm:inline">View Template</span>
+                              <span className="sm:hidden">View</span>
+                            </Button>
                             <Button
                               size="sm"
                               variant="secondary"
@@ -607,41 +637,6 @@ export function ChatInterface({
                     </div>
                   </div>
                 ))}
-
-                {/* Typing Indicator */}
-                {isGenerating && (
-                  <div className="flex gap-3 lg:gap-4 justify-start animate-in slide-in-from-bottom-2 duration-300">
-                    <div className="flex gap-3 max-w-[85%] lg:max-w-[80%]">
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-500 to-blue-600 text-white flex items-center justify-center flex-shrink-0">
-                        <Bot className="h-4 w-4" />
-                      </div>
-                      <div className="rounded-xl p-3 lg:p-4 bg-muted border border-border/50">
-                        <div className="flex items-center gap-2">
-                          <div className="flex gap-1">
-                            <div
-                              className="w-2 h-2 bg-primary rounded-full animate-bounce"
-                              style={{ animationDelay: "0ms" }}
-                            />
-                            <div
-                              className="w-2 h-2 bg-primary rounded-full animate-bounce"
-                              style={{ animationDelay: "150ms" }}
-                            />
-                            <div
-                              className="w-2 h-2 bg-primary rounded-full animate-bounce"
-                              style={{ animationDelay: "300ms" }}
-                            />
-                          </div>
-                          <span className="text-base text-muted-foreground">Generating your email template...</span>
-                        </div>
-                        <div className="text-sm text-muted-foreground mt-1">
-                          Using conversation context for better results
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Invisible element to scroll to */}
                 <div ref={messagesEndRef} />
               </div>
             </ScrollArea>
@@ -725,6 +720,58 @@ export function ChatInterface({
             </form>
           </div>
         </>
+      )}
+
+      {/* Template Preview Modal */}
+      {templatePreviewId !== null && (
+        <Dialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              setTemplatePreviewId(null)
+              setTemplatePreviewContent("")
+            }
+          }}
+        >
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
+            <DialogHeader>
+              <DialogTitle>Email Template Code</DialogTitle>
+            </DialogHeader>
+            <ScrollArea className="flex-1 bg-muted rounded-lg p-4 border">
+              <div className="bg-slate-900 rounded p-4 min-h-full">
+                <pre className="text-xs overflow-x-auto whitespace-pre-wrap break-words font-mono text-slate-100">
+                  {templatePreviewContent}
+                </pre>
+              </div>
+            </ScrollArea>
+            <div className="flex gap-2 justify-end pt-4 border-t">
+              <Button variant="secondary" onClick={() => copyTemplate(templatePreviewContent, "template-modal")}>
+                {copiedMessageId === "template-modal" ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Copied!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4 mr-2" />
+                    Copy Code
+                  </>
+                )}
+              </Button>
+              <Button
+                variant="default"
+                onClick={() => {
+                  downloadTemplate(templatePreviewContent, `email-template-${Date.now()}.html`)
+                  setTemplatePreviewId(null)
+                  setTemplatePreviewContent("")
+                }}
+              >
+                <Download className="h-4 w-4 mr-2" />
+                Download
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )
