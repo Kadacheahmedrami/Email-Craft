@@ -536,7 +536,7 @@ export function ChatInterface({
                     className={`flex gap-3 lg:gap-4 ${message.role === "USER" ? "justify-end" : "justify-start"} animate-in slide-in-from-bottom-2 duration-300`}
                   >
                     <div
-                      className={`flex gap-3 max-w-[80%] ${message.role === "USER" ? "flex-row-reverse" : "flex-row"}`}
+                      className={`flex gap-3  max-w-[100%] ${message.role === "USER" ? "flex-row-reverse" : "flex-row"}`}
                     >
                       {/* Avatar */}
                       <div
@@ -560,11 +560,23 @@ export function ChatInterface({
                         <p className="text-base leading-relaxed break-words whitespace-pre-wrap overflow-hidden text-wrap word-break">
                           {(() => {
                             const content = message.content
-                            // Check if content contains HTML template markers
-                            const htmlStart = content.indexOf("<!DOCTYPE")
-                            if (htmlStart > -1) {
+                            const htmlPatterns = [
+                              content.indexOf("<!DOCTYPE"),
+                              content.indexOf("<html"),
+                              content.indexOf("<table"),
+                              content.indexOf("<body"),
+                            ]
+
+                            const htmlStart = Math.min(...htmlPatterns.filter((i) => i !== -1))
+
+                            if (htmlStart > -1 && htmlStart !== Number.POSITIVE_INFINITY) {
                               // Return only the text before the HTML template starts
-                              return content.substring(0, htmlStart).trim()
+                              const textBefore = content.substring(0, htmlStart).trim()
+                              // Return a default message if no text precedes the template
+                              return (
+                                textBefore ||
+                                "I've generated a professional email template based on your requirements. Click 'View Template' to see the preview."
+                              )
                             }
                             // If no HTML found, return the full content
                             return content
