@@ -536,7 +536,7 @@ export function ChatInterface({
                     className={`flex gap-3 lg:gap-4 ${message.role === "USER" ? "justify-end" : "justify-start"} animate-in slide-in-from-bottom-2 duration-300`}
                   >
                     <div
-                      className={`flex gap-3  max-w-[100%] ${message.role === "USER" ? "flex-row-reverse" : "flex-row"}`}
+                      className={`flex gap-3  max-w-[80%] ${message.role === "USER" ? "flex-row-reverse" : "flex-row"}`}
                     >
                       {/* Avatar */}
                       <div
@@ -651,7 +651,7 @@ export function ChatInterface({
                 ))}
                 <div ref={messagesEndRef} />
               </div>
-            </ScrollArea>
+            </ScrollArea>[]
 
             {/* Scroll to bottom button */}
             {showScrollButton && (

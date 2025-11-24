@@ -393,7 +393,7 @@ function SendEmailClient({ chatId, userEmail, userName }: SendEmailClientProps) 
                             <img
                               src={image.url}
                               alt={image.originalName}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                             {isSelected && (
                               <div className="absolute top-1 right-1 bg-primary text-primary-foreground w-5 h-5 rounded-full flex items-center justify-center">

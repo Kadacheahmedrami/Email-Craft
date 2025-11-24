@@ -1,7 +1,11 @@
 export interface UserCredits {
   credits: number
+  creditsUsed: number
   isPro: boolean
+  isEnterprise: boolean
+  planType: "FREE" | "PRO" | "ENTERPRISE"
   subscriptionEndsAt: Date | null
+  lastCreditReset: Date
   activeSubscription: Subscription | null
 }
 
@@ -16,15 +20,14 @@ export interface Subscription {
   cancelAtPeriodEnd: boolean
 }
 
-export interface Purchase {
+export interface CreditHistory {
   id: string
-  type: "CREDIT_PACK"
-  productName: string
-  creditsGranted: number
-  price: number
-  currency: string
-  status: string
-  completedAt: Date | null
+  action: "DAILY_RESET" | "USAGE" | "REFUND" | "BONUS" | "ADMIN_ADJUSTMENT"
+  amount: number
+  balance: number
+  description: string | null
+  metadata: any
+  createdAt: Date
 }
 
 export interface CreditPack {

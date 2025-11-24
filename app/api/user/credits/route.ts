@@ -338,8 +338,107 @@ async function cleanupExpiredSubscriptions(userId: string, now: Date): Promise<v
       status: "EXPIRED"
     }
   })
-  
+
   if (expiredCount.count > 0) {
     console.log(`🧹 Cleaned up ${expiredCount.count} expired subscriptions for user ${userId}`)
+  }
+}
+
+/**
+ * POST /api/user/credits - Deduct credits for a user action
+ * This function handles the deduction of credits for various actions
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    const { amount = 1, action = "usage" } = await req.json()
+
+    // Fetch user to check credit balance
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        credits: true,
+        planType: true,
+        lastCreditReset: true,
+      },
+    })
+
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 })
+    }
+
+    // Check if user has enough credits
+    if (user.credits < amount) {
+      return NextResponse.json({
+        success: false,
+        error: "Insufficient credits",
+        data: {
+          required: amount,
+          credits: user.credits,
+          planType: user.planType,
+        }
+      }, { status: 400 })
+    }
+
+    // Deduct credits
+    const updatedUser = await prisma.user.update({
+      where: { id: session.user.id },
+      data: {
+        credits: { decrement: amount },
+        creditsUsed: { increment: amount },
+      },
+      select: {
+        credits: true,
+        creditsUsed: true,
+        isPro: true,
+        isEnterprise: true,
+        planType: true,
+        subscriptionEndsAt: true,
+        lastCreditReset: true,
+        subscriptions: {
+          where: { status: "ACTIVE" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
+      },
+    })
+
+    // Log credit usage
+    await prisma.creditHistory.create({
+      data: {
+        userId: session.user.id,
+        action: "USAGE",
+        amount: -amount,  // Negative amount for deduction
+        balance: updatedUser.credits,
+        description: `Credit deduction for action: ${action}`,
+        metadata: {
+          action,
+          amount,
+        },
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        credits: updatedUser.credits,
+        creditsUsed: updatedUser.creditsUsed,
+        isPro: updatedUser.isPro,
+        isEnterprise: updatedUser.isEnterprise,
+        planType: updatedUser.planType,
+        subscriptionEndsAt: updatedUser.subscriptionEndsAt,
+        lastCreditReset: updatedUser.lastCreditReset,
+        dailyCreditLimit: CREDITS_BY_PLAN[updatedUser.planType],
+        activeSubscription: updatedUser.subscriptions?.[0] || null,
+      },
+    })
+  } catch (error) {
+    console.error("Error deducting credits:", error)
+    return NextResponse.json({ error: "Failed to deduct credits" }, { status: 500 })
   }
 }

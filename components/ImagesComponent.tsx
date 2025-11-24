@@ -475,7 +475,7 @@ export function ImagesComponent({ currentChatId, onDrop, isDragActive = false }:
                   <img
                     src={image.url}
                     alt={image.originalName}
-                    className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform duration-200"
+                    className="w-full h-full object-contain cursor-pointer hover:scale-105 transition-transform duration-200"
                     onClick={() => viewImage(image)}
                     onError={(e) => {
                       const target = e.target as HTMLImageElement
