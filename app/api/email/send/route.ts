@@ -2,7 +2,6 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import juice from "juice"
 import type { Prisma } from "@prisma/client"
 import nodemailer from "nodemailer"
 
@@ -78,55 +77,146 @@ ${html}
   return html
 }
 
-// Inline CSS and optimize for email clients
-const optimizeHtmlForEmail = (html: string): string => {
-  try {
-    let optimizedHtml = juice(html, {
-      removeStyleTags: true,
-      preserveMediaQueries: false,
-      preserveFontFaces: false,
-      preserveKeyFrames: false,
-      preserveImportant: true,
-      preservePseudos: false,
-      inlinePseudoElements: false,
-      webResources: {
-        images: false,
-        links: false,
-        scripts: false
-      },
-      xmlMode: false,
-      applyAttributesTableElements: true,
-      insertPreservedExtraCss: false
-    })
+// Send email using Nodemailer
+async function sendEmailViaNodemailer(
+  smtpConfig: {
+    host: string
+    port: number
+    username: string
+    password: string
+  },
+  mailOptions: {
+    from: string
+    to: string[]
+    subject: string
+    html: string
+    text: string
+    replyTo?: string
+    attachments?: EmailAttachment[]
+  }
+) {
+  console.log('[EMAIL] Creating transporter with config:', {
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.port === 465,
+    username: smtpConfig.username,
+    // Don't log password
+  })
 
-    // Email client compatibility fixes
-    return optimizedHtml
-      .replace(/<table(?![^>]*cellpadding)/g, '<table cellpadding="0" cellspacing="0" border="0"')
-      .replace(/<img([^>]*?)>/g, '<img$1 style="display:block; border:0; outline:none; text-decoration:none;">')
-      .replace(/line-height:\s*(\d+(?:\.\d+)?);/g, 'line-height:$1; mso-line-height-rule:exactly;')
-      .replace(/box-shadow:[^;]+;/g, '')
-      .replace(/text-shadow:[^;]+;/g, '')
-      .replace(/transform:[^;]+;/g, '')
-  } catch {
-    return html
+  // Create transporter
+  const transporter = nodemailer.createTransport({
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.port === 465, // true for 465, false for other ports
+    auth: {
+      user: smtpConfig.username,
+      pass: smtpConfig.password,
+    },
+  })
+
+  console.log('[EMAIL] Verifying SMTP connection...')
+  
+  // Verify connection configuration
+  try {
+    await transporter.verify()
+    console.log('[EMAIL] SMTP connection verified successfully')
+  } catch (verifyError: any) {
+    console.error('[EMAIL] SMTP verification failed:', {
+      code: verifyError.code,
+      command: verifyError.command,
+      response: verifyError.response,
+      responseCode: verifyError.responseCode,
+    })
+    
+    // Add helpful error messages for common issues
+    if (verifyError.code === 'EAUTH') {
+      if (smtpConfig.host.includes('gmail')) {
+        throw new Error(
+          'Gmail authentication failed. You must use an App Password, not your regular Gmail password. ' +
+          'Steps: 1) Enable 2-Step Verification in your Google Account, ' +
+          '2) Go to https://myaccount.google.com/apppasswords, ' +
+          '3) Generate an App Password for "Mail", ' +
+          '4) Use that 16-character password instead of your regular password.'
+        )
+      }
+      throw new Error(`SMTP Authentication failed: ${verifyError.response || verifyError.message}`)
+    }
+    throw verifyError
+  }
+
+  // Prepare attachments if any
+  const emailAttachments = mailOptions.attachments?.map(att => ({
+    filename: att.name,
+    path: att.url,
+    contentType: att.type,
+  })) || []
+
+  console.log('[EMAIL] Sending email to:', mailOptions.to)
+  console.log('[EMAIL] Subject:', mailOptions.subject)
+  console.log('[EMAIL] Attachments:', emailAttachments.length)
+
+  // Send email
+  const info = await transporter.sendMail({
+    from: mailOptions.from,
+    to: mailOptions.to.join(', '),
+    subject: mailOptions.subject,
+    text: mailOptions.text,
+    html: mailOptions.html,
+    replyTo: mailOptions.replyTo,
+    attachments: emailAttachments,
+  })
+
+  console.log('[EMAIL] Email sent successfully:', {
+    messageId: info.messageId,
+    accepted: info.accepted,
+    rejected: info.rejected,
+  })
+
+  return {
+    messageId: info.messageId,
+    accepted: info.accepted,
+    rejected: info.rejected,
+    response: info.response,
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
+    console.log('[EMAIL API] Received POST request')
+    
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
+      console.log('[EMAIL API] Unauthorized - no session')
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
+    console.log('[EMAIL API] User authenticated:', session.user.email)
+
     const data: SendEmailRequest = await req.json()
+    console.log('[EMAIL API] Request data:', {
+      chatId: data.chatId,
+      subject: data.subject,
+      recipientCount: data.recipients?.length,
+      smtpHost: data.smtpHost,
+      smtpPort: data.smtpPort,
+      hasTemplate: !!data.template,
+    })
 
     // Validate required fields
-    if (!data.subject || !data.template || !data.chatId || !data.smtpHost || !data.smtpPort || !data.smtpUsername || !data.smtpPassword) {
+    if (!data.subject || !data.template || !data.chatId) {
       return NextResponse.json({
         success: false,
         error: "Missing required fields",
-        details: "Subject, template, chat ID, and SMTP credentials are required",
+        details: "Subject, template, and chat ID are required",
+      }, { status: 400 })
+    }
+
+    // Validate SMTP configuration
+    if (!data.smtpHost || !data.smtpPort || !data.smtpUsername || !data.smtpPassword) {
+      return NextResponse.json({
+        success: false,
+        error: "Missing SMTP configuration",
+        details: "SMTP host, port, username, and password are required",
       }, { status: 400 })
     }
 
@@ -177,35 +267,26 @@ export async function POST(req: NextRequest) {
     try {
       // Process HTML for email
       const processedHtml = processHtmlForEmail(data.template)
-      const finalHtml = optimizeHtmlForEmail(processedHtml)
+      const plainText = htmlToPlainText(processedHtml)
 
-      // Create transporter
-      const transporter = nodemailer.createTransporter({
-        host: data.smtpHost,
-        port: data.smtpPort,
-        secure: data.smtpPort === 465, // Use SSL for port 465, otherwise TLS
-        auth: {
-          user: data.smtpUsername,
-          pass: data.smtpPassword
+      // Send email using Nodemailer
+      const info = await sendEmailViaNodemailer(
+        {
+          host: data.smtpHost,
+          port: data.smtpPort,
+          username: data.smtpUsername,
+          password: data.smtpPassword,
+        },
+        {
+          from: `${senderName} <${senderEmail}>`,
+          to: validRecipients.map(r => r.email),
+          subject: data.subject,
+          html: processedHtml,
+          text: plainText,
+          replyTo: data.replyTo,
+          attachments: data.attachments,
         }
-      })
-
-      // Prepare attachments
-      const attachments = (data.attachments || []).map(att => ({
-        filename: att.name,
-        path: att.url
-      }))
-
-      // Send email
-      const info = await transporter.sendMail({
-        from: `"${senderName}" <${senderEmail}>`,
-        to: validRecipients.map(r => r.email).join(', '),
-        subject: data.subject,
-        html: finalHtml,
-        text: htmlToPlainText(finalHtml),
-        replyTo: data.replyTo,
-        attachments: attachments
-      })
+      )
 
       // Update status
       await prisma.emailSend.update({
@@ -215,7 +296,9 @@ export async function POST(req: NextRequest) {
           sentAt: new Date(),
           metadata: {
             messageId: info.messageId,
-            service: "SMTP",
+            service: "NODEMAILER",
+            accepted: info.accepted,
+            rejected: info.rejected,
             htmlProcessed: true,
           } as unknown as Prisma.InputJsonValue,
         },
@@ -226,6 +309,8 @@ export async function POST(req: NextRequest) {
         emailSendId: emailSend.id,
         messageId: info.messageId,
         recipients: validRecipients.length,
+        accepted: info.accepted,
+        rejected: info.rejected,
         timestamp: new Date().toISOString(),
       })
 
@@ -239,12 +324,22 @@ export async function POST(req: NextRequest) {
         },
       })
 
-      console.error("SMTP Error:", sendError)
+      console.error('[EMAIL API] Email Send Error:', {
+        error: sendError.message,
+        code: sendError.code,
+        command: sendError.command,
+        response: sendError.response,
+        responseCode: sendError.responseCode,
+      })
+      
       return NextResponse.json({
         success: false,
-        error: "Failed to send email via SMTP",
+        error: "Failed to send email",
         details: sendError instanceof Error ? sendError.message : String(sendError),
-        code: "SMTP_ERROR",
+        code: sendError.code || "EMAIL_SEND_ERROR",
+        helpUrl: sendError.code === 'EAUTH' && data.smtpHost?.includes('gmail') 
+          ? 'https://support.google.com/mail/?p=BadCredentials' 
+          : undefined,
       }, { status: 500 })
     }
 

@@ -31,15 +31,18 @@ interface EmailAttachment {
 
 interface SendEmailClientProps {
   chatId: string
+  userEmail: string
+  userName: string
 }
 
-function SendEmailClient({ chatId }: SendEmailClientProps) {
-  const router = useRouter()
+
+function SendEmailClient({ chatId, userEmail, userName }: SendEmailClientProps) {
+    const router = useRouter()
   
   // Consolidated state
   const [state, setState] = useState({
     subject: "",
-    senderName: "",
+    senderName: userName || "EmailCraft Agent",
     recipients: [{ id: "recipient_" + Date.now(), email: "" }] as Recipient[],
     attachments: [] as EmailAttachment[],
     template: "",
@@ -50,9 +53,7 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
     chatImages: [] as any[],
     previewMode: "desktop" as "desktop" | "mobile",
     chatTitle: "Email Template",
-    smtpHost: "",
-    smtpPort: 587,
-    smtpUsername: "",
+    senderEmail: userEmail || "",
     smtpPassword: ""
   })
 
@@ -72,22 +73,16 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
 
         if (!chatData.success) throw new Error("Chat not found")
 
-        // Load SMTP settings from local storage
-        const smtpHost = localStorage.getItem('smtpHost') || ''
-        const smtpPort = localStorage.getItem('smtpPort') ? parseInt(localStorage.getItem('smtpPort') || '587') : 587
-        const smtpUsername = localStorage.getItem('smtpUsername') || ''
+        // Load only SMTP password from local storage
         const smtpPassword = localStorage.getItem('smtpPassword') || ''
 
         setState(prev => ({
           ...prev,
           template: chatData.chat.currentTemplate || "",
           subject: `${chatData.chat.title} - Email Template`,
-          senderName: "EmailCraft User",
+          senderName: state.senderName,
           chatTitle: chatData.chat.title,
           chatImages: imagesData.success ? imagesData.images || [] : [],
-          smtpHost,
-          smtpPort,
-          smtpUsername,
           smtpPassword,
           isLoading: false
         }))
@@ -159,16 +154,13 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
       return
     }
 
-    // Validate SMTP settings
-    if (!state.smtpHost || !state.smtpUsername || !state.smtpPassword) {
-      setState(prev => ({ ...prev, errorMessage: "SMTP settings are required" }))
+    // Validate SMTP password
+    if (!state.smtpPassword) {
+      setState(prev => ({ ...prev, errorMessage: "App password is required" }))
       return
     }
 
-    // Save SMTP settings to local storage
-    localStorage.setItem('smtpHost', state.smtpHost);
-    localStorage.setItem('smtpPort', state.smtpPort.toString());
-    localStorage.setItem('smtpUsername', state.smtpUsername);
+    // Save only SMTP password to local storage
     localStorage.setItem('smtpPassword', state.smtpPassword);
 
     setState(prev => ({ ...prev, isSending: true, sendStatus: "idle", errorMessage: "" }))
@@ -184,9 +176,9 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
           recipients: state.recipients.filter(r => r.email.trim()).map(r => ({ email: r.email })),
           template: state.template,
           attachments: state.attachments,
-          smtpHost: state.smtpHost,
-          smtpPort: state.smtpPort,
-          smtpUsername: state.smtpUsername,
+          smtpHost: "smtp.gmail.com",  // Hardcoded SMTP settings
+          smtpPort: 587,
+          smtpUsername: state.senderEmail,
           smtpPassword: state.smtpPassword
         })
       })
@@ -420,55 +412,22 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
                 </div>
               )}
 
-              {/* SMTP Settings */}
+              {/* App Password */}
               <div className="space-y-4">
                 <div className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-primary" />
-                  <h2 className="font-semibold">SMTP Settings</h2>
+                  <h2 className="font-semibold">Authentication</h2>
                 </div>
 
                 <div className="space-y-3">
                   <div>
-                    <Label htmlFor="smtpHost">SMTP Host</Label>
-                    <Input
-                      id="smtpHost"
-                      value={state.smtpHost}
-                      onChange={(e) => updateState({ smtpHost: e.target.value })}
-                      placeholder="smtp.gmail.com"
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">e.g., smtp.gmail.com, smtp.outlook.com</p>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="smtpPort">SMTP Port</Label>
-                    <Input
-                      id="smtpPort"
-                      type="number"
-                      value={state.smtpPort}
-                      onChange={(e) => updateState({ smtpPort: parseInt(e.target.value) || 587 })}
-                      placeholder="587"
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">Common ports: 587 (TLS), 465 (SSL), 25 (unencrypted)</p>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="smtpUsername">SMTP Username</Label>
-                    <Input
-                      id="smtpUsername"
-                      value={state.smtpUsername}
-                      onChange={(e) => updateState({ smtpUsername: e.target.value })}
-                      placeholder="your-email@gmail.com"
-                    />
-                  </div>
-
-                  <div>
-                    <Label htmlFor="smtpPassword">SMTP Password</Label>
+                    <Label htmlFor="smtpPassword">App Password</Label>
                     <Input
                       id="smtpPassword"
                       type="password"
                       value={state.smtpPassword}
                       onChange={(e) => updateState({ smtpPassword: e.target.value })}
-                      placeholder="your-app-password"
+                      placeholder="Enter your app password"
                     />
                     <p className="text-xs text-muted-foreground mt-1">For Gmail, use App Passwords (not account password)</p>
                   </div>
@@ -478,20 +437,14 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        // Clear all SMTP settings from local storage
-                        localStorage.removeItem('smtpHost');
-                        localStorage.removeItem('smtpPort');
-                        localStorage.removeItem('smtpUsername');
+                        // Clear SMTP password from local storage
                         localStorage.removeItem('smtpPassword');
                         updateState({
-                          smtpHost: '',
-                          smtpPort: 587,
-                          smtpUsername: '',
                           smtpPassword: ''
                         });
                       }}
                     >
-                      Clear Saved Settings
+                      Clear Saved Password
                     </Button>
                   </div>
                 </div>
