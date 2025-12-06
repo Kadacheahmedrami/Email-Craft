@@ -197,7 +197,15 @@ model EmailSend {
   @@index([createdAt(sort: Desc)])
   @@map("email_sends")
 }
-
+model Url{
+  id    String  @id @default(cuid())
+  originalUrl   String
+  shortCode String @unique
+  clicks      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@map("urls")
+}
 
 
 // Enums

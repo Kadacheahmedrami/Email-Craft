@@ -3,8 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 
-export async function GET() {
-    return NextResponse.json({ message: "Shortener API is working!" });
+export async function GET(request: Request, params: { shortCode: string }) {
+    const shortCode = params.shortCode;
+    if (!shortCode) {
+        return NextResponse.json({ error: "Short code is required" }, { status: 400 });
+    }
+    const Url = await prisma.url.findUnique({
+        where: { shortCode: shortCode }
+    });
+    if (!Url) {
+        return NextResponse.json({ error: "URL not found" }, { status: 404 });
+    }
+    const originalUrl = Url.originalUrl;
+
+    return NextResponse.json({ originalUrl }, { status: 200 });
 }
 export async function POST(request: Request) {
     try {
@@ -39,9 +51,11 @@ export async function POST(request: Request) {
             data: {
                 originalUrl: url,
                 shortCode: uniqueCode,
-                userId: "7f308e6d-152a-4ded-a526-b29b7c258f5f" //session.user.id
+                userId: "cc9c3b75-135a-499b-a0aa-e6517db59f54" //session.user.id
             }
         });
+        console.log("Created short URL:", newUrl);
+
         return NextResponse.json(newUrl, { status: 201 });
     } catch (error) {
         console.error("Shortener API error:", error);

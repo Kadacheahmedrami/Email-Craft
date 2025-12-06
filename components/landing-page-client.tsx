@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { ArrowRight, Mail, Sparkles, Github, Twitter, ChevronDown, User, Menu, X } from "lucide-react"
+import { Link2, ArrowRight, Mail, Sparkles, Github, Twitter, ChevronDown, User, Menu, X } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -76,7 +76,9 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
   const goToProfile = () => {
     router.push(`/profile`)
   }
-
+  const goToShortener = () => {
+    router.push(`/Shortener`)
+  }
   const toggleMobileMenu = () => {
     setMobileMenuOpen(!mobileMenuOpen)
   }
@@ -215,12 +217,12 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
               variants={pulseVariants}
               animate="animate"
             >
-              <Image 
-                src="/email-craft-min.png" 
-                alt="EmailCraft Logo" 
-                width={20} 
-                height={20} 
-                className="h-10 w-10 rounded-xl" 
+              <Image
+                src="/email-craft-min.png"
+                alt="EmailCraft Logo"
+                width={20}
+                height={20}
+                className="h-10 w-10 rounded-xl"
               />
             </motion.div>
             <div>
@@ -244,6 +246,10 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
             <Button variant="ghost" size="sm" onClick={goToProfile}>
               <User className="h-4 w-4 mr-2" />
               Profile
+            </Button>
+            <Button variant="ghost" size="sm" onClick={goToShortener}>
+              <Link2 className="h-4 w-4 mr-2" />
+              Shortener
             </Button>
           </div>
 
@@ -279,17 +285,17 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
                     <X className="h-5 w-5" />
                   </Button>
                 </div>
-                
+
                 <div className="space-y-4">
-                  <Button 
-                    className="w-full justify-start h-12" 
+                  <Button
+                    className="w-full justify-start h-12"
                     onClick={() => { Start(); toggleMobileMenu(); }}
                   >
                     Start Building
                   </Button>
-                  <Button 
-                    variant="outline" 
-                    className="w-full justify-start h-12" 
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start h-12"
                     onClick={() => { goToProfile(); toggleMobileMenu(); }}
                   >
                     <User className="h-4 w-4 mr-2" />
@@ -325,7 +331,7 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
             <motion.div className="mb-12 space-y-6" variants={itemVariants}>
               <h1 className="text-4xl sm:text-5xl md:text-7xl lg:text-8xl font-bold tracking-tight">
                 <span className="bg-gradient-to-r from-foreground via-foreground to-foreground/70 bg-clip-text text-transparent">
-                Create Stunning
+                  Create Stunning
                 </span>
                 <br />
                 <span className="bg-gradient-to-r from-primary via-blue-500 to-purple-500 bg-clip-text text-transparent">
@@ -402,7 +408,7 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
                   <p className="text-xs text-muted-foreground">© 2024 EmailCraft. All rights reserved.</p>
                 </div>
               </div>
-              
+
               {/* Prominent links section - Mobile Responsive */}
               <div className="flex flex-wrap items-center justify-center gap-4 lg:gap-6">
                 <Button variant="ghost" size="sm" asChild>
@@ -430,7 +436,7 @@ export function LandingPageClient({ data }: LandingPageClientProps) {
                 </Button>
               </div>
             </div>
-            
+
             {/* Additional footer info */}
             <div className="mt-6 pt-6 border-t border-border/30 text-center">
               <p className="text-xs text-muted-foreground">
