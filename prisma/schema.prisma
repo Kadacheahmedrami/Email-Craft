@@ -219,6 +219,16 @@ model EmailSend {
   @@index([createdAt(sort: Desc)])
   @@map("email_sends")
 }
+model Url{
+  id    String  @id @default(cuid())
+  originalUrl   String
+  shortCode String @unique
+  clicks      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@map("urls")
+}
+
 
 // Enums
 enum Role {
@@ -244,12 +254,4 @@ enum PlanType {
   FREE       @map("free")
   PRO        @map("pro")
   ENTERPRISE @map("enterprise")
-}
-
-enum CreditAction {
-  DAILY_RESET     @map("daily_reset")     // Daily credit reset
-  USAGE           @map("usage")           // Credits used
-  REFUND          @map("refund")          // Credits refunded
-  BONUS           @map("bonus")           // Bonus credits
-  ADMIN_ADJUSTMENT @map("admin_adjustment") // Manual adjustment
 }
