@@ -22,27 +22,25 @@ interface Subscription {
   createdAt: Date
 }
 
-interface Purchase {
+interface CreditHistory {
   id: string
-  type: "CREDIT_PACK"
-  productName: string
-  creditsGranted: number
-  price: number
-  currency: string
-  status: string
-  completedAt: Date | null
+  action: "DAILY_RESET" | "USAGE" | "REFUND" | "BONUS" | "ADMIN_ADJUSTMENT"
+  amount: number
+  balance: number
+  description: string | null
+  metadata: any
   createdAt: Date
 }
 
 interface BillingHistoryData {
   subscriptions: Subscription[]
-  purchases: Purchase[]
+  creditHistory: CreditHistory[]
 }
 
 export function BillingHistory() {
   const [billingData, setBillingData] = useState<BillingHistoryData>({
     subscriptions: [],
-    purchases: [],
+    creditHistory: [],
   })
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -84,7 +82,7 @@ export function BillingHistory() {
 
       setBillingData({
         subscriptions: result.data.subscriptions || [],
-        purchases: result.data.purchases || [],
+        creditHistory: result.data.creditHistory || [],
       })
 
       if (showRefreshToast) {
@@ -106,7 +104,7 @@ export function BillingHistory() {
       // Set empty arrays on error to prevent undefined issues
       setBillingData({
         subscriptions: [],
-        purchases: [],
+        creditHistory: [],
       })
     } finally {
       setLoading(false)
@@ -160,9 +158,9 @@ export function BillingHistory() {
       .filter((sub) => sub.status !== "CANCELLED")
       .reduce((sum, sub) => sum + (sub.price > 100 ? sub.price / 100 : sub.price), 0)
 
-    const purchaseTotal = billingData.purchases
-      .filter((purchase) => purchase.status === "COMPLETED" || purchase.status === "PAID")
-      .reduce((sum, purchase) => sum + (purchase.price > 100 ? purchase.price / 100 : purchase.price), 0)
+    // For CreditHistory, we can't determine purchase amounts directly from the schema
+    // This might need adjustment based on the actual CreditHistory data structure
+    const purchaseTotal = 0 // Placeholder - actual implementation would need more specific logic
 
     return subscriptionTotal + purchaseTotal
   }
@@ -171,8 +169,9 @@ export function BillingHistory() {
     return billingData.subscriptions.filter((sub) => sub.status === "ACTIVE").length
   }
 
-  const getCompletedPurchases = () => {
-    return billingData.purchases.filter((p) => p.status === "COMPLETED" || p.status === "PAID").length
+  const getCreditTransactions = () => {
+    // Return count of credit transactions
+    return billingData.creditHistory.length
   }
 
   if (loading) {
@@ -207,7 +206,7 @@ export function BillingHistory() {
     )
   }
 
-  if (error && billingData.subscriptions.length === 0 && billingData.purchases.length === 0) {
+  if (error && billingData.subscriptions.length === 0 && billingData.creditHistory.length === 0) {
     return (
       <Alert variant="destructive">
         <AlertTriangle className="h-4 w-4" />
@@ -277,12 +276,12 @@ export function BillingHistory() {
         <motion.div whileHover={{ scale: 1.02 }} transition={{ type: "spring", stiffness: 300 }}>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Credit Purchases</CardTitle>
+              <CardTitle className="text-sm font-medium">Credit Transactions</CardTitle>
               <Package className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{getCompletedPurchases()}</div>
-              <p className="text-xs text-muted-foreground">Completed purchases</p>
+              <div className="text-2xl font-bold">{getCreditTransactions()}</div>
+              <p className="text-xs text-muted-foreground">Credit history entries</p>
             </CardContent>
           </Card>
         </motion.div>
@@ -354,7 +353,7 @@ export function BillingHistory() {
         </Card>
       </motion.div>
 
-      {/* Purchases Table */}
+      {/* Credit History Table */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -364,51 +363,41 @@ export function BillingHistory() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" />
-              Credit Purchase History
+              Credit History
             </CardTitle>
-            <CardDescription>Your credit pack purchases and transactions</CardDescription>
+            <CardDescription>Your credit usage and history</CardDescription>
           </CardHeader>
           <CardContent>
-            {billingData.purchases.length === 0 ? (
+            {billingData.creditHistory.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">
                 <Package className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                <p>No credit purchases found</p>
-                <p className="text-sm">Purchase credit packs to see your transaction history here</p>
+                <p>No credit history found</p>
+                <p className="text-sm">Your credit usage will appear here</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Product</TableHead>
-                      <TableHead>Credits</TableHead>
-                      <TableHead>Price</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead>Action</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>Amount</TableHead>
+                      <TableHead>Balance</TableHead>
                       <TableHead>Date</TableHead>
-                      <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {billingData.purchases.map((purchase) => (
-                      <TableRow key={purchase.id}>
-                        <TableCell className="font-medium">{purchase.productName}</TableCell>
+                    {billingData.creditHistory.map((creditEntry) => (
+                      <TableRow key={creditEntry.id}>
+                        <TableCell className="font-medium capitalize">{creditEntry.action.toLowerCase().replace('_', ' ')}</TableCell>
+                        <TableCell>{creditEntry.description || '-'}</TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1">
-                            <Package className="h-4 w-4 text-primary" />
-                            {purchase.creditsGranted}
+                          <div className={`font-medium ${creditEntry.amount >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            {creditEntry.amount >= 0 ? '+' : ''}{creditEntry.amount}
                           </div>
                         </TableCell>
-                        <TableCell>{formatCurrency(purchase.price, purchase.currency)}</TableCell>
-                        <TableCell>{getStatusBadge(purchase.status)}</TableCell>
-                        <TableCell>
-                          {purchase.completedAt ? formatDate(purchase.completedAt) : formatDate(purchase.createdAt)}
-                        </TableCell>
-                        <TableCell>
-                          <Button variant="ghost" size="sm">
-                            <Download className="h-4 w-4 mr-2" />
-                            Receipt
-                          </Button>
-                        </TableCell>
+                        <TableCell>{creditEntry.balance}</TableCell>
+                        <TableCell>{formatDate(creditEntry.createdAt)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

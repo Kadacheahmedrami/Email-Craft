@@ -31,15 +31,18 @@ interface EmailAttachment {
 
 interface SendEmailClientProps {
   chatId: string
+  userEmail: string
+  userName: string
 }
 
-function SendEmailClient({ chatId }: SendEmailClientProps) {
-  const router = useRouter()
+
+function SendEmailClient({ chatId, userEmail, userName }: SendEmailClientProps) {
+    const router = useRouter()
   
   // Consolidated state
   const [state, setState] = useState({
     subject: "",
-    senderName: "",
+    senderName: userName || "EmailCraft Agent",
     recipients: [{ id: "recipient_" + Date.now(), email: "" }] as Recipient[],
     attachments: [] as EmailAttachment[],
     template: "",
@@ -49,10 +52,12 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
     errorMessage: "",
     chatImages: [] as any[],
     previewMode: "desktop" as "desktop" | "mobile",
-    chatTitle: "Email Template"
+    chatTitle: "Email Template",
+    senderEmail: userEmail || "",
+    smtpPassword: ""
   })
 
-  // Load chat data
+  // Load chat data and SMTP settings
   useEffect(() => {
     const fetchChatData = async () => {
       try {
@@ -60,7 +65,7 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
           fetch(`/api/chats/${chatId}`),
           fetch(`/api/chats/${chatId}/images`)
         ])
-        
+
         const [chatData, imagesData] = await Promise.all([
           chatResponse.json(),
           imagesResponse.json()
@@ -68,13 +73,17 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
 
         if (!chatData.success) throw new Error("Chat not found")
 
+        // Load only SMTP password from local storage
+        const smtpPassword = localStorage.getItem('smtpPassword') || ''
+
         setState(prev => ({
           ...prev,
           template: chatData.chat.currentTemplate || "",
           subject: `${chatData.chat.title} - Email Template`,
-          senderName: "EmailCraft User",
+          senderName: state.senderName,
           chatTitle: chatData.chat.title,
           chatImages: imagesData.success ? imagesData.images || [] : [],
+          smtpPassword,
           isLoading: false
         }))
       } catch (error) {
@@ -145,6 +154,15 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
       return
     }
 
+    // Validate SMTP password
+    if (!state.smtpPassword) {
+      setState(prev => ({ ...prev, errorMessage: "App password is required" }))
+      return
+    }
+
+    // Save only SMTP password to local storage
+    localStorage.setItem('smtpPassword', state.smtpPassword);
+
     setState(prev => ({ ...prev, isSending: true, sendStatus: "idle", errorMessage: "" }))
 
     try {
@@ -157,7 +175,11 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
           senderName: state.senderName,
           recipients: state.recipients.filter(r => r.email.trim()).map(r => ({ email: r.email })),
           template: state.template,
-          attachments: state.attachments
+          attachments: state.attachments,
+          smtpHost: "smtp.gmail.com",  // Hardcoded SMTP settings
+          smtpPort: 587,
+          smtpUsername: state.senderEmail,
+          smtpPassword: state.smtpPassword
         })
       })
 
@@ -167,17 +189,17 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
         setState(prev => ({ ...prev, sendStatus: "success" }))
         setTimeout(() => router.push(`/chat/${chatId}`), 2000)
       } else {
-        setState(prev => ({ 
-          ...prev, 
-          sendStatus: "error", 
-          errorMessage: data.details || data.error || "Failed to send email" 
+        setState(prev => ({
+          ...prev,
+          sendStatus: "error",
+          errorMessage: data.details || data.error || "Failed to send email"
         }))
       }
     } catch (error) {
-      setState(prev => ({ 
-        ...prev, 
-        sendStatus: "error", 
-        errorMessage: "Network error. Please try again." 
+      setState(prev => ({
+        ...prev,
+        sendStatus: "error",
+        errorMessage: "Network error. Please try again."
       }))
     } finally {
       setState(prev => ({ ...prev, isSending: false }))
@@ -371,7 +393,7 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
                             <img
                               src={image.url}
                               alt={image.originalName}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                             {isSelected && (
                               <div className="absolute top-1 right-1 bg-primary text-primary-foreground w-5 h-5 rounded-full flex items-center justify-center">
@@ -389,6 +411,44 @@ function SendEmailClient({ chatId }: SendEmailClientProps) {
                   </div>
                 </div>
               )}
+
+              {/* App Password */}
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-primary" />
+                  <h2 className="font-semibold">Authentication</h2>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <Label htmlFor="smtpPassword">App Password</Label>
+                    <Input
+                      id="smtpPassword"
+                      type="password"
+                      value={state.smtpPassword}
+                      onChange={(e) => updateState({ smtpPassword: e.target.value })}
+                      placeholder="Enter your app password"
+                    />
+                    <p className="text-xs text-muted-foreground mt-1">For Gmail, use App Passwords (not account password)</p>
+                  </div>
+
+                  <div className="flex items-center pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        // Clear SMTP password from local storage
+                        localStorage.removeItem('smtpPassword');
+                        updateState({
+                          smtpPassword: ''
+                        });
+                      }}
+                    >
+                      Clear Saved Password
+                    </Button>
+                  </div>
+                </div>
+              </div>
 
               {/* Error */}
               {state.errorMessage && (

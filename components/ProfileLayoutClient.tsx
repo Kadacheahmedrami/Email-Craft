@@ -48,12 +48,12 @@ const navigation = [
     icon: Crown,
     description: "Subscription plans",
   },
-  {
-    name: "Store",
-    href: "/profile/store",
-    icon: CreditCard,
-    description: "Buy credit packs",
-  },
+  // {
+  //   name: "Store",
+  //   href: "/profile/store",
+  //   icon: CreditCard,
+  //   description: "Buy credit packs",
+  // },
   {
     name: "History",
     href: "/profile/history",

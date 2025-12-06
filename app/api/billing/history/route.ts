@@ -14,12 +14,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const [subscriptions, purchases] = await Promise.all([
+    const [subscriptions, creditHistory] = await Promise.all([
       prisma.subscription.findMany({
         where: { userId: session.user.id },
         orderBy: { createdAt: "desc" },
       }),
-      prisma.purchase.findMany({
+      prisma.creditHistory.findMany({
         where: { userId: session.user.id },
         orderBy: { createdAt: "desc" },
       }),
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
       success: true,
       data: {
         subscriptions,
-        purchases,
+        creditHistory,
       },
     })
   } catch (error) {

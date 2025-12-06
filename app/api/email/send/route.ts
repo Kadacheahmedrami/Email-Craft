@@ -1,10 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
-import { authOptions, getUserTokens } from "@/lib/auth"
+import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { google } from "googleapis"
-import juice from "juice"
 import type { Prisma } from "@prisma/client"
+import nodemailer from "nodemailer"
 
 interface EmailRecipient {
   email: string
@@ -27,24 +26,10 @@ interface SendEmailRequest {
   replyTo?: string
   template: string
   attachments?: EmailAttachment[]
-}
-
-// Create Gmail API client
-const createGmailClient = (accessToken: string) => {
-  const oauth2Client = new google.auth.OAuth2()
-  oauth2Client.setCredentials({ access_token: accessToken })
-  return google.gmail({ version: "v1", auth: oauth2Client })
-}
-
-// Test Gmail API access
-const testGmailAccess = async (accessToken: string) => {
-  try {
-    const gmail = createGmailClient(accessToken)
-    const profile = await gmail.users.getProfile({ userId: 'me' })
-    return { success: true, email: profile.data.emailAddress }
-  } catch (error: any) {
-    return { success: false, error }
-  }
+  smtpHost: string
+  smtpPort: number
+  smtpUsername: string
+  smtpPassword: string
 }
 
 // Convert HTML to plain text
@@ -71,34 +56,6 @@ const htmlToPlainText = (html: string): string => {
     .trim()
 }
 
-// Create HTML email
-const createHtmlEmail = (
-  to: string[],
-  subject: string,
-  htmlBody: string,
-  fromName: string,
-  fromEmail: string,
-  replyTo?: string,
-): string => {
-  const emailParts = [
-    `To: ${to.join(", ")}`,
-    `From: ${fromName} <${fromEmail}>`,
-    `Subject: ${subject}`,
-    replyTo ? `Reply-To: ${replyTo}` : "",
-    "MIME-Version: 1.0",
-    "Content-Type: text/html; charset=UTF-8",
-    "Content-Transfer-Encoding: 7bit",
-    "",
-    htmlBody
-  ].filter(Boolean)
-
-  return Buffer.from(emailParts.join("\r\n"), 'utf8')
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-}
-
 // Process HTML for email compatibility
 const processHtmlForEmail = (html: string): string => {
   if (!html.trim().toLowerCase().startsWith('<!doctype') && 
@@ -120,48 +77,130 @@ ${html}
   return html
 }
 
-// Inline CSS and optimize for email clients
-const optimizeHtmlForEmail = (html: string): string => {
-  try {
-    let optimizedHtml = juice(html, {
-      removeStyleTags: true,
-      preserveMediaQueries: false,
-      preserveFontFaces: false,
-      preserveKeyFrames: false,
-      preserveImportant: true,
-      preservePseudos: false,
-      inlinePseudoElements: false,
-      webResources: {
-        images: false,
-        links: false,
-        scripts: false
-      },
-      xmlMode: false,
-      applyAttributesTableElements: true,
-      insertPreservedExtraCss: false
-    })
+// Send email using Nodemailer
+async function sendEmailViaNodemailer(
+  smtpConfig: {
+    host: string
+    port: number
+    username: string
+    password: string
+  },
+  mailOptions: {
+    from: string
+    to: string[]
+    subject: string
+    html: string
+    text: string
+    replyTo?: string
+    attachments?: EmailAttachment[]
+  }
+) {
+  console.log('[EMAIL] Creating transporter with config:', {
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.port === 465,
+    username: smtpConfig.username,
+    // Don't log password
+  })
 
-    // Email client compatibility fixes
-    return optimizedHtml
-      .replace(/<table(?![^>]*cellpadding)/g, '<table cellpadding="0" cellspacing="0" border="0"')
-      .replace(/<img([^>]*?)>/g, '<img$1 style="display:block; border:0; outline:none; text-decoration:none;">')
-      .replace(/line-height:\s*(\d+(?:\.\d+)?);/g, 'line-height:$1; mso-line-height-rule:exactly;')
-      .replace(/box-shadow:[^;]+;/g, '')
-      .replace(/text-shadow:[^;]+;/g, '')
-      .replace(/transform:[^;]+;/g, '')
-  } catch {
-    return html
+  // Create transporter
+  const transporter = nodemailer.createTransport({
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.port === 465, // true for 465, false for other ports
+    auth: {
+      user: smtpConfig.username,
+      pass: smtpConfig.password,
+    },
+  })
+
+  console.log('[EMAIL] Verifying SMTP connection...')
+  
+  // Verify connection configuration
+  try {
+    await transporter.verify()
+    console.log('[EMAIL] SMTP connection verified successfully')
+  } catch (verifyError: any) {
+    console.error('[EMAIL] SMTP verification failed:', {
+      code: verifyError.code,
+      command: verifyError.command,
+      response: verifyError.response,
+      responseCode: verifyError.responseCode,
+    })
+    
+    // Add helpful error messages for common issues
+    if (verifyError.code === 'EAUTH') {
+      if (smtpConfig.host.includes('gmail')) {
+        throw new Error(
+          'Gmail authentication failed. You must use an App Password, not your regular Gmail password. ' +
+          'Steps: 1) Enable 2-Step Verification in your Google Account, ' +
+          '2) Go to https://myaccount.google.com/apppasswords, ' +
+          '3) Generate an App Password for "Mail", ' +
+          '4) Use that 16-character password instead of your regular password.'
+        )
+      }
+      throw new Error(`SMTP Authentication failed: ${verifyError.response || verifyError.message}`)
+    }
+    throw verifyError
+  }
+
+  // Prepare attachments if any
+  const emailAttachments = mailOptions.attachments?.map(att => ({
+    filename: att.name,
+    path: att.url,
+    contentType: att.type,
+  })) || []
+
+  console.log('[EMAIL] Sending email to:', mailOptions.to)
+  console.log('[EMAIL] Subject:', mailOptions.subject)
+  console.log('[EMAIL] Attachments:', emailAttachments.length)
+
+  // Send email
+  const info = await transporter.sendMail({
+    from: mailOptions.from,
+    to: mailOptions.to.join(', '),
+    subject: mailOptions.subject,
+    text: mailOptions.text,
+    html: mailOptions.html,
+    replyTo: mailOptions.replyTo,
+    attachments: emailAttachments,
+  })
+
+  console.log('[EMAIL] Email sent successfully:', {
+    messageId: info.messageId,
+    accepted: info.accepted,
+    rejected: info.rejected,
+  })
+
+  return {
+    messageId: info.messageId,
+    accepted: info.accepted,
+    rejected: info.rejected,
+    response: info.response,
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
+    console.log('[EMAIL API] Received POST request')
+    
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
+      console.log('[EMAIL API] Unauthorized - no session')
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
+    console.log('[EMAIL API] User authenticated:', session.user.email)
+
     const data: SendEmailRequest = await req.json()
+    console.log('[EMAIL API] Request data:', {
+      chatId: data.chatId,
+      subject: data.subject,
+      recipientCount: data.recipients?.length,
+      smtpHost: data.smtpHost,
+      smtpPort: data.smtpPort,
+      hasTemplate: !!data.template,
+    })
 
     // Validate required fields
     if (!data.subject || !data.template || !data.chatId) {
@@ -172,17 +211,16 @@ export async function POST(req: NextRequest) {
       }, { status: 400 })
     }
 
-    // Parallel validation: chat ownership and recipients
-    const [chat, validRecipients] = await Promise.all([
-      prisma.chat.findFirst({
-        where: { id: data.chatId, userId: session.user.id },
-      }),
-      Promise.resolve(data.recipients?.filter(r => r.email?.includes("@") && r.email?.includes(".")) || [])
-    ])
-
-    if (!chat) {
-      return NextResponse.json({ error: "Chat not found" }, { status: 404 })
+    // Validate SMTP configuration
+    if (!data.smtpHost || !data.smtpPort || !data.smtpUsername || !data.smtpPassword) {
+      return NextResponse.json({
+        success: false,
+        error: "Missing SMTP configuration",
+        details: "SMTP host, port, username, and password are required",
+      }, { status: 400 })
     }
+
+    const validRecipients = data.recipients?.filter(r => r.email?.includes("@") && r.email?.includes(".")) || []
 
     if (validRecipients.length === 0) {
       return NextResponse.json({
@@ -202,85 +240,53 @@ export async function POST(req: NextRequest) {
       }, { status: 400 })
     }
 
-    // Get tokens and test Gmail access in parallel
-    const [tokens, emailSend] = await Promise.all([
-      getUserTokens(session.user.id),
-      prisma.emailSend.create({
-        data: {
-          chatId: data.chatId,
-          userId: session.user.id,
-          subject: data.subject,
-          senderName: senderName,
-          senderEmail: senderEmail,
-          recipients: validRecipients as unknown as Prisma.InputJsonValue,
-          templateHtml: data.template,
-          attachments: (data.attachments || []) as unknown as Prisma.InputJsonValue,
-          status: "PENDING",
-        },
-      })
-    ])
+    // Check if user has access to the chat
+    const chat = await prisma.chat.findFirst({
+      where: { id: data.chatId, userId: session.user.id },
+    })
 
-    if (!tokens) {
-      return NextResponse.json({
-        success: false,
-        error: "Google account authentication failed",
-        details: "Please sign in with Google again to send emails",
-        code: "AUTH_REQUIRED",
-      }, { status: 401 })
+    if (!chat) {
+      return NextResponse.json({ error: "Chat not found" }, { status: 404 })
     }
 
-    // Test Gmail access
-    const gmailTest = await testGmailAccess(tokens.accessToken)
-    if (!gmailTest.success) {
-      const errorCode = gmailTest.error?.code
-      
-      if (errorCode === 401 || gmailTest.error?.message?.includes("invalid_grant")) {
-        return NextResponse.json({
-          success: false,
-          error: "Authentication failed",
-          details: "Please re-authenticate with Google to send emails",
-          code: "AUTH_EXPIRED",
-        }, { status: 401 })
-      }
-
-      if (errorCode === 403) {
-        return NextResponse.json({
-          success: false,
-          error: "Permission denied",
-          details: "Gmail API access denied. Please check your Google account permissions.",
-          code: "PERMISSION_DENIED",
-        }, { status: 403 })
-      }
-
-      return NextResponse.json({
-        success: false,
-        error: "Gmail API access failed",
-        details: gmailTest.error?.message || "Unknown error",
-        code: "GMAIL_API_ERROR",
-      }, { status: 500 })
-    }
+    // Create email send record
+    const emailSend = await prisma.emailSend.create({
+      data: {
+        chatId: data.chatId,
+        userId: session.user.id,
+        subject: data.subject,
+        senderName: senderName,
+        senderEmail: senderEmail,
+        recipients: validRecipients as unknown as Prisma.InputJsonValue,
+        templateHtml: data.template,
+        attachments: (data.attachments || []) as unknown as Prisma.InputJsonValue,
+        status: "PENDING",
+      },
+    })
 
     try {
       // Process HTML for email
       const processedHtml = processHtmlForEmail(data.template)
-      const finalHtml = optimizeHtmlForEmail(processedHtml)
+      const plainText = htmlToPlainText(processedHtml)
 
-      // Create email message
-      const emailMessage = createHtmlEmail(
-        validRecipients.map(r => r.email),
-        data.subject,
-        finalHtml,
-        senderName,
-        senderEmail,
-        data.replyTo,
+      // Send email using Nodemailer
+      const info = await sendEmailViaNodemailer(
+        {
+          host: data.smtpHost,
+          port: data.smtpPort,
+          username: data.smtpUsername,
+          password: data.smtpPassword,
+        },
+        {
+          from: `${senderName} <${senderEmail}>`,
+          to: validRecipients.map(r => r.email),
+          subject: data.subject,
+          html: processedHtml,
+          text: plainText,
+          replyTo: data.replyTo,
+          attachments: data.attachments,
+        }
       )
-
-      // Send email
-      const gmail = createGmailClient(tokens.accessToken)
-      const response = await gmail.users.messages.send({
-        userId: "me",
-        requestBody: { raw: emailMessage },
-      })
 
       // Update status
       await prisma.emailSend.update({
@@ -289,9 +295,10 @@ export async function POST(req: NextRequest) {
           status: "SENT",
           sentAt: new Date(),
           metadata: {
-            messageId: response.data.id,
-            threadId: response.data.threadId,
-            service: "Gmail API",
+            messageId: info.messageId,
+            service: "NODEMAILER",
+            accepted: info.accepted,
+            rejected: info.rejected,
             htmlProcessed: true,
           } as unknown as Prisma.InputJsonValue,
         },
@@ -300,9 +307,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         emailSendId: emailSend.id,
-        messageId: response.data.id,
-        threadId: response.data.threadId,
+        messageId: info.messageId,
         recipients: validRecipients.length,
+        accepted: info.accepted,
+        rejected: info.rejected,
         timestamp: new Date().toISOString(),
       })
 
@@ -316,36 +324,27 @@ export async function POST(req: NextRequest) {
         },
       })
 
-      const errorCode = sendError.code
+      console.error('[EMAIL API] Email Send Error:', {
+        error: sendError.message,
+        code: sendError.code,
+        command: sendError.command,
+        response: sendError.response,
+        responseCode: sendError.responseCode,
+      })
       
-      if (errorCode === 401 || sendError.message?.includes("invalid_grant")) {
-        return NextResponse.json({
-          success: false,
-          error: "Authentication failed",
-          code: "AUTH_EXPIRED",
-        }, { status: 401 })
-      }
-
-      if (errorCode === 403) {
-        return NextResponse.json({
-          success: false,
-          error: "Permission denied",
-          code: "PERMISSION_DENIED",
-        }, { status: 403 })
-      }
-
-      if (errorCode === 429) {
-        return NextResponse.json({
-          success: false,
-          error: "Rate limit exceeded",
-          code: "RATE_LIMIT",
-        }, { status: 429 })
-      }
-
-      throw sendError
+      return NextResponse.json({
+        success: false,
+        error: "Failed to send email",
+        details: sendError instanceof Error ? sendError.message : String(sendError),
+        code: sendError.code || "EMAIL_SEND_ERROR",
+        helpUrl: sendError.code === 'EAUTH' && data.smtpHost?.includes('gmail') 
+          ? 'https://support.google.com/mail/?p=BadCredentials' 
+          : undefined,
+      }, { status: 500 })
     }
 
   } catch (error) {
+    console.error("API Error:", error)
     return NextResponse.json({
       success: false,
       error: "Failed to send email",

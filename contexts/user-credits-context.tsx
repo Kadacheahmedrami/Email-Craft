@@ -6,10 +6,12 @@ import { useToast } from "@/hooks/use-toast"
 
 interface UserCredits {
   credits: number
+  creditsUsed: number
   isPro: boolean
   isEnterprise: boolean
   planType: "FREE" | "PRO" | "ENTERPRISE"
   subscriptionEndsAt: Date | null
+  lastCreditReset: Date
   activeSubscription: {
     id: string
     status: "ACTIVE" | "CANCELLED" | "EXPIRED" | "PAST_DUE" | "PAUSED"
@@ -108,7 +110,7 @@ export function UserCreditsProvider({ children }: { children: React.ReactNode })
           toast({
             title: "Insufficient Credits",
             description: `You need ${result.data.required} credits but only have ${result.data.credits}. ${
-              result.data.planType === "FREE" 
+              result.data.planType === "FREE"
                 ? "Upgrade to Pro or Enterprise for more daily credits."
                 : "Your daily credits will refresh in 24 hours."
             }`,
@@ -116,7 +118,7 @@ export function UserCreditsProvider({ children }: { children: React.ReactNode })
           })
           return false
         }
-        
+
         throw new Error(result.error || "Failed to deduct credits")
       }
 
@@ -124,7 +126,7 @@ export function UserCreditsProvider({ children }: { children: React.ReactNode })
         throw new Error(result.error || "Failed to deduct credits")
       }
 
-      // Update local state with new credit amount
+      // Update local state with new credit information
       setUserCredits(result.data)
       return true
 
@@ -188,12 +190,12 @@ export function getPlanDisplayName(planType: "FREE" | "PRO" | "ENTERPRISE"): str
 export function getDailyCreditLimit(planType: "FREE" | "PRO" | "ENTERPRISE"): number {
   switch (planType) {
     case "FREE":
-      return 3
-    case "PRO":
       return 10
-    case "ENTERPRISE":
+    case "PRO":
       return 100
+    case "ENTERPRISE":
+      return 600
     default:
-      return 3
+      return 10
   }
 }

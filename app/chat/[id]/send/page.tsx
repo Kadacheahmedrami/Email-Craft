@@ -22,6 +22,16 @@ export default async function SendEmailPage({ params }: SendEmailPageProps) {
     redirect(`/auth/signin?callbackUrl=${encodeURIComponent(`/chat/${id}/send`)}`)
   }
 
-  // If authenticated, render the client-side component
-  return <SendEmailClient chatId={id} />
+  // Extract user information from session
+  const userEmail = session.user?.email || ""
+  const userName = session.user?.name || "User"
+
+  // If authenticated, render the client-side component with user data
+  return (
+    <SendEmailClient 
+      chatId={id}
+      userEmail={userEmail}
+      userName={userName}
+    />
+  )
 }
