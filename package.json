@@ -9,8 +9,8 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@auth/core": "latest",
-    "@auth/prisma-adapter": "latest",
+    "@auth/core": "^0.34.3",
+    "@auth/prisma-adapter": "^2.6.1",
     "@emotion/is-prop-valid": "latest",
     "@google/generative-ai": "latest",
     "@hookform/resolvers": "^3.9.1",
@@ -56,9 +56,9 @@
     "juice": "latest",
     "lucide-react": "^0.454.0",
     "next": "15.2.4",
-    "next-auth": "latest",
+    "next-auth": "^4.24.5",
     "next-themes": "latest",
-    "nodemailer": "^7.0.3",
+    "nodemailer": "^6.9.13",
     "path": "latest",
     "prisma": "6.19.0",
     "react": "^19",
