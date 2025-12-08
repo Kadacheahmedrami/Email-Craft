@@ -1,6 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -11,58 +8,48 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(uuid()) @db.Uuid
-  email         String    @unique
-  name          String?
-  image         String?
-  emailVerified DateTime? @map("email_verified")
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
-
-  // Subscription Management
-  isPro                Boolean     @default(false) @map("is_pro")
-  isEnterprise         Boolean     @default(false) @map("is_enterprise")
-  planType             PlanType    @default(FREE) @map("plan_type")
-  subscriptionEndsAt   DateTime?   @map("subscription_ends_at")
-  stripeCustomerId     String?     @unique @map("stripe_customer_id")
-
-  // Credits System - Daily Reset
-  credits              Int         @default(10) // Daily credits: FREE=10, PRO=100, ENTERPRISE=600
-  creditsUsed          Int         @default(0) @map("credits_used")
-  lastCreditReset      DateTime    @default(now()) @map("last_credit_reset") // Tracks daily reset
-
-  // Relations
-  chats         Chat[]
-  images        Image[]
-  emailSends    EmailSend[]
-  sessions      Session[]
-  accounts      Account[]
-  subscriptions Subscription[]
-  creditHistory CreditHistory[]
+  id                 String          @id @default(uuid()) @db.Uuid
+  email              String          @unique
+  name               String?
+  image              String?
+  emailVerified      DateTime?       @map("email_verified")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+  isPro              Boolean         @default(false) @map("is_pro")
+  subscriptionEndsAt DateTime?       @map("subscription_ends_at")
+  isEnterprise       Boolean         @default(false) @map("is_enterprise")
+  planType           PlanType        @default(FREE) @map("plan_type")
+  stripeCustomerId   String?         @unique @map("stripe_customer_id")
+  credits            Int             @default(10)
+  creditsUsed        Int             @default(0) @map("credits_used")
+  lastCreditReset    DateTime        @default(now()) @map("last_credit_reset")
+  accounts           Account[]
+  chats              Chat[]
+  creditHistory      CreditHistory[]
+  emailSends         EmailSend[]
+  images             Image[]
+  sessions           Session[]
+  subscriptions      Subscription[]
 
   @@map("users")
 }
 
-// Credit History for tracking usage
 model CreditHistory {
   id          String       @id @default(uuid()) @db.Uuid
   userId      String       @map("user_id") @db.Uuid
   action      CreditAction
-  amount      Int          // Positive for additions, negative for deductions
-  balance     Int          // Balance after this transaction
-  description String?      @db.Text
+  amount      Int
+  balance     Int
+  description String?
   metadata    Json         @default("{}")
   createdAt   DateTime     @default(now()) @map("created_at")
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([createdAt(sort: Desc)])
   @@map("credit_history")
 }
 
-// NextAuth.js required models
 model Session {
   id           String   @id @default(uuid()) @db.Uuid
   userId       String   @map("user_id") @db.Uuid
@@ -70,8 +57,7 @@ model Session {
   sessionToken String   @unique @map("session_token") @db.VarChar(500)
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expires])
@@ -84,17 +70,16 @@ model Account {
   type              String
   provider          String
   providerAccountId String   @map("provider_account_id")
-  refresh_token     String?  @db.Text
-  access_token      String?  @db.Text
+  refresh_token     String?
+  access_token      String?
   expires_at        Int?
   token_type        String?
   scope             String?
-  id_token          String?  @db.Text
+  id_token          String?
   session_state     String?
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
   @@index([userId])
@@ -111,22 +96,20 @@ model VerificationToken {
 }
 
 model Subscription {
-  id                    String            @id @default(uuid()) @db.Uuid
-  userId                String            @map("user_id") @db.Uuid
-  stripeSubscriptionId  String            @unique @map("stripe_subscription_id")
-  status                SubscriptionStatus
-  planName              String            @map("plan_name") // "Pro Monthly", "Enterprise Monthly"
-  planType              PlanType          @map("plan_type") // FREE, PRO, ENTERPRISE
-  price                 Int               // Price in cents
-  currency              String            @default("USD")
-  currentPeriodStart    DateTime          @map("current_period_start")
-  currentPeriodEnd      DateTime          @map("current_period_end")
-  cancelAtPeriodEnd     Boolean           @default(false) @map("cancel_at_period_end")
-  createdAt             DateTime          @default(now()) @map("created_at")
-  updatedAt             DateTime          @updatedAt @map("updated_at")
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                   String             @id @default(uuid()) @db.Uuid
+  userId               String             @map("user_id") @db.Uuid
+  status               SubscriptionStatus
+  planName             String             @map("plan_name")
+  price                Int
+  currency             String             @default("USD")
+  currentPeriodStart   DateTime           @map("current_period_start")
+  currentPeriodEnd     DateTime           @map("current_period_end")
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  planType             PlanType           @map("plan_type")
+  stripeSubscriptionId String             @unique @map("stripe_subscription_id")
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([status])
@@ -136,18 +119,16 @@ model Subscription {
 }
 
 model Chat {
-  id              String   @id @default(uuid()) @db.Uuid
-  userId          String   @map("user_id") @db.Uuid
-  title           String   @default("New Chat")
-  currentTemplate String?  @map("current_template") @db.Text
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
-
-  // Relations
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages   Message[]
-  images     Image[]
-  emailSends EmailSend[]
+  id              String      @id @default(uuid()) @db.Uuid
+  userId          String      @map("user_id") @db.Uuid
+  title           String      @default("New Chat")
+  currentTemplate String?     @map("current_template")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailSends      EmailSend[]
+  images          Image[]
+  messages        Message[]
 
   @@index([userId])
   @@index([createdAt(sort: Desc)])
@@ -158,13 +139,11 @@ model Message {
   id                String   @id @default(uuid()) @db.Uuid
   chatId            String   @map("chat_id") @db.Uuid
   role              Role
-  content           String   @db.Text
-  generatedTemplate String?  @map("generated_template") @db.Text
+  content           String
+  generatedTemplate String?  @map("generated_template")
   metadata          Json     @default("{}")
   createdAt         DateTime @default(now()) @map("created_at")
-
-  // Relations
-  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chat              Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
 
   @@index([chatId])
   @@index([createdAt])
@@ -176,18 +155,16 @@ model Image {
   chatId       String   @map("chat_id") @db.Uuid
   userId       String   @map("user_id") @db.Uuid
   filename     String
-  originalName String   @map("original_name") @default("unknown")
+  originalName String   @default("unknown") @map("original_name")
   url          String   @default("")
   size         Int      @default(0)
-  mimeType     String   @map("mime_type") @default("application/octet-stream")
+  mimeType     String   @default("application/octet-stream") @map("mime_type")
   storagePath  String?  @map("storage_path")
-  cidName      String?  @map("cid_name")
   createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at") @default(now())
-
-  // Relations
-  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cidName      String?  @map("cid_name")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+  chat         Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([chatId])
   @@index([userId])
@@ -202,35 +179,33 @@ model EmailSend {
   senderName   String      @map("sender_name")
   senderEmail  String      @map("sender_email")
   recipients   Json        @default("[]")
-  templateHtml String      @map("template_html") @db.Text
+  templateHtml String      @map("template_html")
   attachments  Json        @default("[]")
   status       EmailStatus @default(PENDING)
   sentAt       DateTime?   @map("sent_at")
-  errorMessage String?     @map("error_message") @db.Text
+  errorMessage String?     @map("error_message")
   metadata     Json        @default("{}")
   createdAt    DateTime    @default(now()) @map("created_at")
-
-  // Relations
-  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chat         Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([chatId])
   @@index([createdAt(sort: Desc)])
   @@map("email_sends")
 }
-model Url{
-  id    String  @id @default(cuid())
-  originalUrl   String
-  shortCode String @unique
+
+model Url {
+  id          String   @id @default(cuid())
+  originalUrl String
+  shortCode   String   @unique
   clicks      Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
   @@map("urls")
 }
 
-
-// Enums
 enum Role {
   USER @map("user")
   AI   @map("ai")
@@ -243,11 +218,17 @@ enum EmailStatus {
 }
 
 enum SubscriptionStatus {
-  ACTIVE      @map("active")
-  CANCELLED   @map("cancelled")
-  EXPIRED     @map("expired")
-  PAST_DUE    @map("past_due")
-  PAUSED      @map("paused")
+  ACTIVE    @map("active")
+  CANCELLED @map("cancelled")
+  EXPIRED   @map("expired")
+  PAST_DUE  @map("past_due")
+  PAUSED    @map("paused")
+}
+
+enum CreditAction {
+  ADD    @map("add")
+  DEDUCT @map("deduct")
+  RESET  @map("reset")
 }
 
 enum PlanType {

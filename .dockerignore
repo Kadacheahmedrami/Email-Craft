@@ -1,0 +1,15 @@
+node_modules
+.npm
+.next
+.git
+.gitignore
+Dockerfile
+docker-compose.yml
+README.md
+.next.cache
+dist
+*.log
+.env.local
+.env.development
+.env.production
+.env.test
