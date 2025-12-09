@@ -51,7 +51,6 @@ export async function POST(request: Request) {
             data: {
                 originalUrl: url,
                 shortCode: uniqueCode,
-                userId: "cc9c3b75-135a-499b-a0aa-e6517db59f54" //session.user.id
             }
         });
         console.log("Created short URL:", newUrl);
